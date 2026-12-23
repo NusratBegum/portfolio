@@ -20,20 +20,30 @@ export const lit = (more) => new THREE.MeshToonMaterial({ gradientMap: steps, po
 const solid = lit({ vertexColors: true, side: THREE.DoubleSide });
 /* ink lines with a real width: plain WebGL lines are a hair thin on a sharp screen */
 export const ink = new LineMaterial({ color: '#1c2c66', linewidth: 1.2, fog: true });
-ink.onBeforeCompile = (s) => { s.uniforms.bend = bend; for (const p of ['start', 'end']) s.vertexShader = s.vertexShader.replace(`vec4 ${p} = modelViewMatrix`, `vec4 ${p}; ${p} = modelViewMatrix`); s.vertexShader = s.vertexShader.replace('vec4 clipStart =', 'start.y -= bend.y * pow(max(0., -start.z - bend.x), 2.); end.y -= bend.y * pow(max(0., -end.z - bend.x), 2.);\nvec4 clipStart ='); };
-export const outline = (edges) => new LineSegments2(new LineSegmentsGeometry().setPositions(edges), ink);
-solid.onBeforeCompile = (s) => { // leaves move in the wind
+const WIND = 'uniform float clock; vec3 blow(vec3 p, float sway) { p.xz += sway * vec2(sin(clock * 1.4 + p.x * .6 + p.z), cos(clock * 1.1 + p.z * .7)) * .16; return p; }\n'; // leaves move in the wind, and their lines with them
+ink.onBeforeCompile = (s) => { Object.assign(s.uniforms, { clock, bend }); s.vertexShader = 'attribute vec2 gust;\n' + WIND + s.vertexShader; for (const [p, q, g] of [['start', 'instanceStart', 'x'], ['end', 'instanceEnd', 'y']]) s.vertexShader = s.vertexShader.replace(`vec4 ${p} = modelViewMatrix * vec4( ${q}, 1.0 )`, `vec4 ${p}; ${p} = modelViewMatrix * vec4( blow(${q}, gust.${g}), 1.0 )`); s.vertexShader = s.vertexShader.replace('vec4 clipStart =', 'start.y -= bend.y * pow(max(0., -start.z - bend.x), 2.); end.y -= bend.y * pow(max(0., -end.z - bend.x), 2.);\nvec4 clipStart ='); };
+export const outline = (edges, gust) => { const g = new LineSegmentsGeometry().setPositions(edges); if (gust) g.setAttribute('gust', new THREE.InstancedBufferAttribute(new Float32Array(gust), 2)); return new LineSegments2(g, ink); };
+/* the outline round a shape, also where it is smooth: the same shape again in ink, a line's width bigger, seen from the inside. puff: which way each corner grows, 0 for none */
+const size = { value: ink.resolution }, thick = { get value() { return ink.linewidth; } };
+const rind = new THREE.MeshBasicMaterial({ color: '#1c2c66', side: THREE.BackSide });
+rind.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, { clock, bend, size, thick }); s.vertexShader = 'attribute vec3 puff; attribute float sway; uniform vec2 size; uniform float thick;\n' + WIND + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = blow(position, sway);')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvec2 grow = (projectionMatrix * vec4(normalMatrix * puff, 0.)).xy * size; gl_Position = dot(puff, puff) < .01 ? vec4(2., 2., 2., 1.) : gl_Position + vec4(grow / max(length(grow), 1e-5) / size * thick * 2. * gl_Position.w, 0., 0.);');
+};
+const swell = (p, n) => { const sum = {}, key = (i) => `${Math.round(p[i] * 1e3)},${Math.round(p[i + 1] * 1e3)},${Math.round(p[i + 2] * 1e3)}`, out = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { const s = (sum[key(i)] ??= [0, 0, 0]); for (let k = 0; k < 3; k++) s[k] += n[i + k]; } for (let i = 0; i < p.length; i += 3) out.set(sum[key(i)], i); return out; }; // corners that touch grow together
+export const drawn = (g, crease = 32) => { const f = g.index ? g.toNonIndexed() : g; f.setAttribute('puff', new THREE.BufferAttribute(swell(f.attributes.position.array, f.attributes.normal.array), 3)); const both = new THREE.Group(); both.add(new THREE.Mesh(f, rind)); if (crease) both.add(outline(new THREE.EdgesGeometry(g, crease).attributes.position.array)); return both; };
+solid.onBeforeCompile = (s) => {
   Object.assign(s.uniforms, { clock, bend });
-  s.vertexShader = 'attribute float sway; uniform float clock;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += sway * vec2(sin(clock * 1.4 + position.x * .6 + position.z), cos(clock * 1.1 + position.z * .7)) * .16;');
+  s.vertexShader = 'attribute float sway;\n' + WIND + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = blow(position, sway);');
 };
 
-const shapes = {}, shape = (key, make, crease = 38) => (shapes[key] ??= (() => { const g = make(), flat = g.index ? g.toNonIndexed() : g; return { p: flat.attributes.position.array, n: flat.attributes.normal.array, e: crease ? new THREE.EdgesGeometry(g, crease).attributes.position.array : [] }; })());
+const shapes = {}, shape = (key, make, crease = 38) => (shapes[key] ??= (() => { const g = make(), flat = g.index ? g.toNonIndexed() : g, p = flat.attributes.position.array, n = flat.attributes.normal.array; return { p, n, m: swell(p, n), e: g.userData.lines ?? (crease ? new THREE.EdgesGeometry(g, crease).attributes.position.array : []) }; })());
 const facet = (g) => { const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; };
 const mesh = (list) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(list, 3)); return facet(g); };
 const quad = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d];
 
 /* one palm leaf, one unit long: folded along the middle and hanging at the tip */
-const leaf = () => { const out = [], N = 6, y = (t) => 0.34 * t - 0.8 * t * t, w = (t) => 0.15 * sin(PI * Math.min(1, t * 0.86 + 0.1)) + 0.004; for (let i = 0; i < N; i++) for (const s of [-1, 1]) { const a = i / N, b = (i + 1) / N; out.push(...quad([a, y(a), 0], [b, y(b), 0], [b, y(b) - w(b) * 0.55, s * w(b)], [a + 0.05, y(a) - w(a) * 0.55 - 0.02, s * w(a) * 0.72])); } return mesh(out); };
+const leaf = () => { const out = [], line = [], N = 6, y = (t) => 0.34 * t - 0.8 * t * t, w = (t) => 0.15 * sin(PI * Math.min(1, t * 0.86 + 0.1)) + 0.004; for (let i = 0; i < N; i++) for (const s of [-1, 1]) { const a = i / N, b = (i + 1) / N; const tip = [b, y(b) - w(b) * 0.55, s * w(b)], root = [a + 0.05, y(a) - w(a) * 0.55 - 0.02, s * w(a) * 0.72]; out.push(...quad([a, y(a), 0], [b, y(b), 0], tip, root)); line.push(...root, ...tip, ...tip, b + 0.05, y(b) - w(b) * 0.55 - 0.02, s * w(b) * 0.72); if (s > 0) line.push(a, y(a) + 0.005, 0, b, y(b) + 0.005, 0); } const g = mesh(out); g.userData.lines = line; return g; };
 /* a longtail boat's hull, one unit long, bow to +x */
 const hull = () => {
   const out = [], N = 14, at = (i) => { const t = i / N, w = 0.105 * Math.pow(sin(PI * Math.min(1, 0.12 + t * 0.88)), 0.7) + 0.004, top = 0.1 + 0.3 * t ** 5 + 0.03 * (1 - t) ** 3, low = -0.05 + 0.24 * t ** 5; return [[t - 0.5, top, -w], [t - 0.5, low + 0.03, -w * 0.72], [t - 0.5, low, 0], [t - 0.5, low + 0.03, w * 0.72], [t - 0.5, top, w], [t - 0.5, top - 0.035, w * 0.86], [t - 0.5, top - 0.035, -w * 0.86]]; };
@@ -42,12 +52,12 @@ const hull = () => {
 };
 
 export const makeKit = () => {
-  const pos = [], nor = [], col = [], sway = [], line = [], stack = [new THREE.Matrix4()], V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), L = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), C = {};
+  const pos = [], nor = [], col = [], sway = [], line = [], gust = [], puff = [], stack = [new THREE.Matrix4()], V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), L = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), C = {};
   const tone = (c) => (C[c] ??= new THREE.Color(c)); let wind = 0;
   const put = (s, c, x, y, z, sx, sy, sz, [rx = 0, ry = 0, rz = 0] = [], lines = true) => {
     W.multiplyMatrices(stack.at(-1), L.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.set(sx, sy, sz))); N.getNormalMatrix(W); const { r, g, b } = tone(c);
-    for (let i = 0; i < s.p.length; i += 3) { V.fromArray(s.p, i).applyMatrix4(W); pos.push(V.x, V.y, V.z); V.fromArray(s.n, i).applyMatrix3(N).normalize(); nor.push(V.x, V.y, V.z); col.push(r, g, b); sway.push(wind * s.p[i]); }
-    if (lines) for (let i = 0; i < s.e.length; i += 3) { V.fromArray(s.e, i).applyMatrix4(W); line.push(V.x, V.y, V.z); }
+    for (let i = 0; i < s.p.length; i += 3) { V.fromArray(s.p, i).applyMatrix4(W); pos.push(V.x, V.y, V.z); V.fromArray(s.n, i).applyMatrix3(N).normalize(); nor.push(V.x, V.y, V.z); if (s.m) { V.fromArray(s.m, i).applyMatrix3(N).normalize(); puff.push(V.x, V.y, V.z); } else puff.push(0, 0, 0); col.push(r, g, b); sway.push(wind * s.p[i]); }
+    if (lines) for (let i = 0; i < s.e.length; i += 3) { V.fromArray(s.e, i).applyMatrix4(W); line.push(V.x, V.y, V.z); gust.push(wind * s.e[i]); }
   };
   const kit = {
     /* every shape stands on its base: x, y, z is the middle of its underside; turn is [x, y, z] in radians */
@@ -61,25 +71,25 @@ export const makeKit = () => {
     half: (r, d, c, x = 0, y = 0, z = 0, turn, lines) => put(shape('half', () => new THREE.CylinderGeometry(1, 1, 1, 20, 1, false, PI / 2, PI).rotateX(PI / 2)), c, x, y, z, r, r, d, turn, lines), // half a disc, flat side up
     hull: (len, c, x = 0, y = 0, z = 0, ry = 0) => put(shape('hull', hull, 50), c, x, y, z, len, len, len, [0, ry, 0]),
     tri: (points, c) => { const g = mesh(points.flat()); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e: [...points[0], ...points[1], ...points[1], ...points[2]] }, c, 0, 0, 0, 1, 1, 1); },
-    wire: (a, b) => { for (const q of [a, b]) { V.fromArray(q).applyMatrix4(stack.at(-1)); line.push(V.x, V.y, V.z); } },
-    leaf: (len, c, x, y, z, ry, rz = 0) => { wind = 1; put(shape('leaf', leaf, 0), c, x, y, z, len, len, len, [0, ry, rz], false); wind = 0; },
+    wire: (a, b) => { for (const q of [a, b]) { V.fromArray(q).applyMatrix4(stack.at(-1)); line.push(V.x, V.y, V.z); gust.push(0); } },
+    leaf: (len, c, x, y, z, ry, rz = 0) => { wind = 1; const s = shape('leaf', leaf, 0); s.m = null; put(s, c, x, y, z, len, len, len, [0, ry, rz]); wind = 0; },
     /* one step of an island, from y up h, with a small bevel; it follows the same outline as the water */
     land: (r, y, h, c, side, seed, spread = 0) => {
       const n = 96, b = Math.min(0.14, h / 2), ring = (k, yy) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI, q = r * rim(a, seed) + k; return [cos(a) * q, yy, sin(a) * q]; }), low = ring(spread, y), mid = ring(0, y + h - b), top = ring(-b, y + h), wall = [], roof = [], edge = [];
       for (let i = 0; i < n; i++) { const j = (i + 1) % n; wall.push(...quad(low[i], mid[i], mid[j], low[j])); roof.push(...quad(mid[i], top[i], top[j], mid[j]), ...top[i], 0, y + h, 0, ...top[j]); edge.push(...mid[i], ...mid[j]); }
-      for (const [l, k, e] of [[wall, side, []], [roof, c, edge]]) { const g = mesh(l); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e }, k, 0, 0, 0, 1, 1, 1); }
+      for (const [l, k, e] of [[wall, side, []], [roof, c, edge]]) { const g = mesh(l), p = g.attributes.position.array, q = g.attributes.normal.array; put({ p, n: q, m: swell(p, q), e }, k, 0, 0, 0, 1, 1, 1); }
     },
     /* a limestone tower that rises straight out of the sea */
     karst: (r, h, rand, x = 0, y = 0, z = 0) => {
       const n = 11, m = 7, ring = Array.from({ length: m + 1 }, (_, k) => { const t = k / m, w = (k === 0 ? 0.82 : 1 - 0.38 * t ** 2.4) * (0.9 + rand() * 0.2); return Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI + k * 0.13, q = r * w * (0.8 + rand() * 0.4); return [cos(a) * q, h * (t + (k && k < m ? (rand() - 0.5) * 0.07 : 0)), sin(a) * q]; }); });
-      for (let k = 0; k < m; k++) { const l = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; l.push(...quad(ring[k][i], ring[k + 1][i], ring[k + 1][j], ring[k][j])); } const g = mesh(l); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e: [] }, k === 0 ? '#8f9590' : ['#e2d9c5', '#d3cbb9', '#dcd0b6'][k % 3], x, y, z, 1, 1, 1); }
+      for (let k = 0; k < m; k++) { const l = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; l.push(...quad(ring[k][i], ring[k + 1][i], ring[k + 1][j], ring[k][j])); } const g = mesh(l), p = g.attributes.position.array, q = g.attributes.normal.array; put({ p, n: q, m: swell(p, q), e: [] }, k === 0 ? '#8f9590' : ['#e2d9c5', '#d3cbb9', '#dcd0b6'][k % 3], x, y, z, 1, 1, 1); }
       for (let i = 0; i < 9; i++) { const a = rand() * 2 * PI, q = r * 0.62 * Math.sqrt(rand()); kit.ball(r * (0.3 + rand() * 0.16), ['#4c9a63', '#5fae6b', '#3f8a5a'][i % 3], x + cos(a) * q, y + h * (0.98 + rand() * 0.05), z + sin(a) * q, 0.7); }
       for (let i = 0; i < 7; i++) { const a = rand() * 2 * PI; kit.ball(r * (0.14 + rand() * 0.12), '#5fae6b', x + cos(a) * r * 0.84, y + h * (0.3 + rand() * 0.55), z + sin(a) * r * 0.84, 0.9); }
     },
     at: (x, y, z, ry, draw, s = 1) => { stack.push(stack.at(-1).clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s)))); draw(); stack.pop(); },
     done: () => {
-      const g = new THREE.BufferGeometry(), out = new THREE.Group(); for (const [k, l, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['sway', sway, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(l, n));
-      const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; out.add(m); if (line.length) out.add(outline(line)); return out;
+      const g = new THREE.BufferGeometry(), out = new THREE.Group(); for (const [k, l, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['sway', sway, 1], ['puff', puff, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(l, n));
+      const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; out.add(m, new THREE.Mesh(g, rind)); if (line.length) out.add(outline(line, gust)); return out;
     },
   };
   return kit;

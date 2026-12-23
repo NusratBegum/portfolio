@@ -52,7 +52,7 @@ const horizon = async (width, height) => { // a clean line where the sea meets t
     const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, t = (x, y) => { const k = (y * i.width + x) * 4; return 0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2]; };
     let best = [0, 0]; for (let y = 4; y < i.height - 4; y++) { let n = 0; for (let x = 0; x < i.width; x += 4) if (t(x, y - 2) - t(x, y + 2) > 14) n++; if (n > best[0]) best = [n, y]; } return { share: best[0] / (i.width / 4), y: best[1] };
   }, png);
-  assert(line.share > 0.45, `the horizon is one clear line, ${Math.round(line.share * 100)}% of the width`); assert(line.y >= under - 2, `and it lies under the greeting (${line.y} against ${Math.round(under)})`);
+  assert(line.share > 0.45, `the horizon is one clear line, ${Math.round(line.share * 100)}% of the width`); assert(Math.abs(line.y - under) <= 5, `and her name stands on it (${line.y} against ${Math.round(under)})`);
 };
 
 const map = async (width, height) => { // the first screen: few words, one typeface, nothing touching anything else
@@ -68,6 +68,8 @@ const map = async (width, height) => { // the first screen: few words, one typef
   boxes.forEach((b, i) => { assert(b && inside(b, width, height), `${at}: ${parts[i]} is on screen ${JSON.stringify(b)}`); for (let j = 0; j < i; j++) assert(apart(b, boxes[j]), `${at}: ${parts[i]} touches ${parts[j]}`); });
   for (const i of ISLANDS) assert((await box(page, `#map a[href="#${i}"]`)).height >= (height < 480 ? 32 : 40), `${at}: the ${i} label is big enough to press`);
   for (const q of ['#hello p', 'header']) { const clip = await page.locator(q).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const { x, y, width, height } = r.getBoundingClientRect(); return { x, y, width, height }; }), [a, b] = [await page.screenshot({ clip }), await page.screenshot({ clip, style: 'canvas:not(#sky){visibility:hidden}' })]; assert(a.equals(b), `${at}: nothing flies in front of ${q}`); }
+  const ink = async (style) => page.evaluate(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; const n = Array(24).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - 28) + Math.abs(d[k + 1] - 44) + Math.abs(d[k + 2] - 102) < 12) n[Math.floor((((k / 4) % i.width) / i.width) * 24)]++; return n; }, (await page.screenshot({ clip: await box(page, '#hello h1'), style })).toString('base64'));
+  const whole = await ink('canvas:not(#sky){visibility:hidden}'), left = await ink(''), worst = Math.min(...whole.map((n, i) => (n > 60 ? left[i] / n : 1))); assert(worst > 0.88, `${at}: the islands leave every letter of her name readable, the worst shows ${Math.round(100 * worst)}%`);
   await page.addStyleTag({ content: '#hello *, header * { color: transparent !important; text-decoration: none !important }' });
   for (const q of ['#hello h1', '#hello p', 'header']) { // the greeting reads on whatever is behind it: compare its ink with the darkest twentieth of the picture there
     const b = await box(page, q), png = (await page.screenshot({ clip: b })).toString('base64');
@@ -116,7 +118,7 @@ const slow = async () => { // the models are still on their way after ten second
   const stuck = [], page = await open(390, 844, { stuck }); assert.equal(await page.locator('.sheet:visible').count(), 0, 'it waits for the lagoon first');
   await page.waitForFunction(() => !document.documentElement.classList.contains('three'), null, { timeout: 14000 });
   assert.equal(await page.locator('.sheet:visible').count(), ISLANDS.length, 'a slow line still gets every project');
-  await Promise.all(stuck.map((r) => r.continue())); await page.waitForTimeout(1500); assert.equal(await page.locator('canvas').count(), 0, 'and nothing jumps in on top of the page being read');
+  await Promise.all(stuck.map((r) => r.fallback())); await page.waitForTimeout(1500); assert.equal(await page.locator('canvas').count(), 0, 'and nothing jumps in on top of the page being read');
 };
 
 const travel = async () => { // scroll, swipe or arrow keys: one island at a time, and one long scroll is one step
@@ -130,14 +132,27 @@ const travel = async () => { // scroll, swipe or arrow keys: one island at a tim
   await swipe(600, 420); await phone.waitForTimeout(500); assert.equal(await phone.evaluate(() => location.hash), '#stocksense', 'a swipe up flies on');
 };
 
-const stories = async () => { // each project island acts out its own proof, and says the number out loud
-  const page = await open(1200, 750), says = { stocksense: /10 sold.*6 turned away.*0 oversold/, diabetes: /72%/, bangkok: /December 2025.*121/, eadd: /199/ };
+const stories = async () => { // each project island acts out its own proof, and says the number out loud: by itself, by button, and by the slider
+  const page = await open(1024, 768), says = { stocksense: /10 sold.*6 turned away.*0 oversold/, diabetes: /138.*72%/, bangkok: /December 2025.*121/, eadd: /199/ }, said = () => page.locator('#play output').innerText(), slide = async (to) => { await page.locator('#play input').evaluate((e, k) => { e.value = e[k]; e.dispatchEvent(new Event('input')); }, to); await page.waitForTimeout(200); }, look = () => page.screenshot({ clip: { x: 0, y: 0, width: 560, height: 620 } });
   for (const [id, words] of Object.entries(says)) {
-    await page.evaluate((i) => { location.hash = i; }, id); await page.waitForTimeout(400); assert.equal((await page.locator(`#${id} .live`).innerText()).trim(), '', `${id}: with motion off nothing plays by itself`);
-    const before = await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 750 } }); await page.click(`#${id} .look button`); await page.waitForTimeout(400); assert.match(await page.locator(`#${id} .live`).innerText(), words, `${id}: the button shows how it ends`);
-    if (id !== 'eadd' && id !== 'diabetes') assert(!before.equals(await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 750 } })), `${id}: and the island changed`);
+    await page.evaluate((i) => { location.hash = i; }, id); await page.waitForTimeout(400); const before = await look(); await page.click('#play button'); await page.waitForTimeout(400); assert.match(await said(), words, `${id}: the button shows how it ends`);
+    const bar = await box(page, '#play'), sheet = await box(page, `#${id}`); assert(apart(bar, sheet) && inside(bar, 1024, 768), `${id}: the controls stand clear of the card`); const wide = (await box(page, '#play input')).width; assert(wide > 140, `${id}: the slider is long enough to use, ${Math.round(wide)} px`);
+    await slide('max'); const end = [await look(), await said()]; await slide('min'); await page.waitForTimeout(200); assert(!end[0].equals(await look()) && end[1] !== await said(), `${id}: the slider moves the island and the words`); assert(before, id);
   }
-  const live = await open(480, 320, { motion: 'no-preference', hash: '#eadd' }); await live.waitForFunction(() => /199/.test(document.querySelector('#eadd .live').textContent), null, { timeout: 45000 }); assert.deepEqual([...page.errors, ...live.errors], [], 'with motion on it plays when she lands');
+  await page.evaluate(() => { location.hash = 'diabetes'; }); await page.waitForTimeout(300); await page.locator('#play input').focus(); const was = await said(); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(200); assert.equal(await page.evaluate(() => location.hash), '#diabetes', 'arrow keys on the slider move the slider, not the camera'); assert.notEqual(await said(), was);
+  await page.evaluate(() => { location.hash = 'about'; }); await page.waitForTimeout(300); assert(!(await page.isVisible('#play')), 'nothing to play on the About island');
+  const live = await open(480, 320, { motion: 'no-preference', hash: '#eadd' }); await live.waitForFunction(() => /199/.test(document.querySelector('#play output').textContent), null, { timeout: 45000 }); assert.deepEqual([...page.errors, ...live.errors], [], 'with motion on it plays when she lands');
+};
+const intro = async () => { // a loading screen that tells how far it is, then the opening; nobody who prefers less motion, or has no 3D, has to wait for it
+  const stuck = [], page = await open(900, 600, { stuck, motion: 'no-preference' }), p = () => page.locator('#load').getAttribute('aria-valuenow').then(Number); assert(await page.isVisible('#load svg'), 'the loading screen shows'); const early = await p(); assert(early > 0 && early < 100, `it says how far it is: ${early}`);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await page.$eval('#load .bird > path', (e) => getComputedStyle(e).opacity), '1', 'with less motion she stands there from the start'); await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await stuck.shift().fallback(); await page.waitForFunction((n) => +document.querySelector('#load').ariaValueNow > n, early, { timeout: 8000 }); // it moves on when a file arrives
+  await Promise.all(stuck.map((r) => r.fallback()));
+  await page.waitForFunction(() => !document.querySelector('#load'), null, { timeout: 40000 }); await page.waitForFunction(() => document.documentElement.dataset.bird === 'about', null, { timeout: 40000 }); await page.waitForFunction(() => !document.documentElement.classList.contains('opening'), null, { timeout: 40000 }); await page.waitForTimeout(700);
+  const h1 = await box(page, '#hello h1'); assert(inside(h1, 900, 600), 'the name has come up'); assert(await page.isVisible('.go')); assert.deepEqual(page.errors, []);
+  const calm = await open(900, 600); assert.equal(await calm.locator('#load').count(), 0, 'less motion: no show, straight in');
+  const flat = await open(900, 600, { flat: true }); assert(!(await flat.isVisible('#load')), 'no 3D: no loading screen');
+  const hasty = await open(600, 400, { motion: 'no-preference' }); await hasty.keyboard.press('Enter'); await hasty.waitForFunction(() => !document.documentElement.classList.contains('opening') && document.documentElement.dataset.bird === 'about', null, { timeout: 15000 });
 };
 
 const smooth = async () => { // a slow device gets a softer picture in small steps, never below one dot per pixel, and a resize does not undo it
@@ -211,7 +226,7 @@ const access = async () => { // axe, WCAG 2 A and AA, on the map, on an open car
   }
 };
 
-const jobs = { facts, 'horizon desktop': () => horizon(1440, 900), 'horizon phone': () => horizon(390, 844), 'horizon phone on its side': () => horizon(844, 390), site, access, copy, contrast, deep, light, models, slow, smooth, press, flight, travel, stories, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
+const jobs = { facts, 'horizon desktop': () => horizon(1440, 900), 'horizon phone': () => horizon(390, 844), 'horizon phone on its side': () => horizon(844, 390), site, access, copy, contrast, deep, light, models, slow, smooth, press, flight, travel, stories, intro, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
 const names = process.argv[2] ? [process.argv[2]] : Object.keys(jobs); // name one part to run it alone
 let bad = 0;
 const run = async () => { for (let n; (n = names.shift());) await jobs[n]().then(() => console.log('ok  ', n), (e) => { bad++; console.log('FAIL', n, e.message.split('\n')[0]); }); };

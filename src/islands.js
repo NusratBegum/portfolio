@@ -35,12 +35,6 @@ const longtail = (k, x, z, ry, c, load) => k.at(x, 0.05, z, ry, () => {
   k.hull(3.3, c); k.box(1.9, 0.03, 0.4, WOOD, -0.15, 0.16, 0); for (const t of [-1.05, -0.45, 0.35, 0.95]) k.box(0.1, 0.05, 0.56, BARK, t, 0.27, 0);
   for (const [i, r] of [PINK, GOLD, CREAM].entries()) k.cyl(0.075, 0.07, r, 1.52 + i * 0.035, 0.98 + i * 0.075, 0, { seg: 8, lines: false }); k.box(0.7, 0.03, 0.03, NAVY, -1.95, 0.32, 0, [0, 0, 0.3]); k.box(0.26, 0.2, 0.2, '#5a6275', -1.5, 0.36, 0); load?.();
 });
-const mini = (k, x, y, z, s, ry, dip = false) => k.at(x, y, z, ry, () => { // her family: half a disc, a straight neck, half a head
-  k.cyl(0.018, 0.62, RED, 0, 0, 0.03, { seg: 5, lines: false }); if (!dip) k.cyl(0.018, 0.36, RED, 0.02, 0.36, -0.04, { seg: 5, lines: false, turn: [0, 0, 0.9] }); else k.cyl(0.018, 0.62, RED, 0.08, 0, -0.05, { seg: 5, lines: false });
-  k.half(0.27, 0.2, PINK, 0, 0.85, 0, [0, 0, 0.12], false); k.half(0.18, 0.24, '#e2565f', -0.03, 0.82, 0, [0, 0, 0.12], false); k.prism(0.12, 0.2, 0.05, '#e2565f', -0.32, 0.76, 0, [0, 0, 0.9], false);
-  if (dip) { k.box(0.055, 0.62, 0.055, PINK, 0.24, 0.84, 0, [0, 0, -2.5], false); k.half(0.1, 0.09, PINK, 0.62, 0.3, 0, [0, 0, 2.2], false); k.half(0.075, 0.095, '#2d2a2b', 0.64, 0.2, 0, [0, 0, 1.6], false); }
-  else { k.box(0.055, 0.72, 0.055, PINK, 0.23, 0.82, 0, undefined, false); k.half(0.11, 0.1, PINK, 0.24, 1.5, 0, [0, 0, PI], false); k.half(0.09, 0.105, '#2d2a2b', 0.36, 1.54, 0, [0, 0, PI + 0.5], false); k.bead(0.028, CREAM, 0.24, 1.56, 0.05); k.bead(0.028, CREAM, 0.24, 1.56, -0.05); }
-}, s);
 const ground = (k, { r, seed }, tiers) => { k.land(r, -0.55, 0.95, SAND, DUNE, seed, 0.5); for (const [q, y, h, c, side, s] of tiers) k.land(q, y, h, c, side, s ?? seed, 0.06); };
 
 /* ── StockSense: a floating market. Ten crates are left, sixteen paper order boats race for them, in three colours for three shops ── */
@@ -101,7 +95,7 @@ const eadd = (k, rand) => {
   k.at(-2.5, 0, 2.7, 2.2, () => { k.hull(1.9, RED, 1.5, 0.05, 0); k.box(1, 0.03, 0.3, WOOD, 1.4, 0.13, 0); }); jetty(k, -2.35, 1.85, 2.55, 1.7); lamp(k, 1.35, 0.9, 1.95, 1);
 };
 
-/* ── home: her desk on a deck, books, a hammock, and the family in the shallows ── */
+/* ── home: her desk on a deck, books, a parasol and a surfboard ── */
 const about = (k, rand) => {
   const L = LAND.about; ground(k, L, []); k.at(-0.2, 0, -2, 0, () => k.land(2.3, 0.38, 0.2, GRASS, BANK, 2.7, 0.05)); k.at(-2.35, 0, 0.6, 0, () => k.land(0.9, 0.38, 0.14, GRASS, BANK, 1.1, 0.05)); for (let i = 0; i < 20; i++) k.box(0.27, 0.12, 4.1, i % 5 ? WOOD : '#c98a55', -1.6 + i * 0.285, 0.5, -0.25); for (const x of [-1.6, 0.9, 3.7]) for (const z of [-2.2, 1.7]) k.cyl(0.09, 0.95, BARK, x, -0.3, z, { seg: 8 });
   palm(k, -2.5, 0.4, -1.75, 4.2, 0.6, 2.9, 1.1); palm(k, 3.35, 0.4, -2.05, 4.4, 0.5, 0.2, 1.1); palm(k, -3.1, 0.4, -0.7, 2.6, 0.7, 3.3, 0.85); bush(k, -1.7, 0.42, -2.4, 0.45); bush(k, 2.5, 0.42, -2.6, 0.4); bush(k, 0.4, 0.42, -2.7, 0.35); flowers(k, rand, -2.2, 0.42, 0.7, 1, 12, [PINK, CREAM, GOLD]);
@@ -110,16 +104,13 @@ const about = (k, rand) => {
   k.at(-2.9, 0.4, 1.35, 0.5, () => { k.box(0.8, 0.05, 1.5, '#ff9f8a', 0, 0.02, 0); for (let i = 0; i < 4; i++) k.box(0.8, 0.052, 0.12, CREAM, 0, 0.022, -0.55 + i * 0.36, undefined, false); }); parasol(k, -3.2, 0.4, 0.75, 0.95, GOLD, CREAM, 1.7);
   k.cyl(0.32, 1.9, MINT, -3.75, 0.35, -0.15, { seg: 16, squash: 0.18, turn: [-0.18, 0.5, -0.1] }); k.cyl(0.33, 0.12, CREAM, -3.72, 1.3, -0.3, { seg: 16, squash: 0.18, turn: [-0.18, 0.5, -0.1], lines: false });
   jetty(k, 3.4, 1.9, -0.5, 2.2); steps(k, 0.4, 1.7, 0, 0.4, 0.62, 1.1);
-  for (const [x, z, s, ry, dip] of [[-5.3, 0.6, 1.15, 0.4], [-6, 1.7, 0.95, -0.4, true], [-4.9, 2.6, 0.8, 0.9], [5.7, -0.9, 1.1, 2.7], [6.4, 0.2, 0.85, 3.6, true], [-1.6, 5, 0.62, 0.5], [-0.75, 5.35, 0.55, 0.1]]) mini(k, x, -0.05, z, s, ry, dip);
   rocks(k, rand, L.r, L.seed, 9);
 };
 
-/* ── the lagoon itself: cliffs in the haze and a reef under the clear water ── */
-export const CLIFFS = [[9.5, -44, 1.9, 3.4], [14, -47, 2.9, 6], [18.6, -43, 1.7, 3.2], [38, -45, 3.4, 5.6], [58, -30, 4.4, 9], [-50, -34, 4.4, 9], [-60, -46, 6, 12]]; // x, z, r, height: along the horizon, and none behind the greeting
-const coral = (k, rand, x, z, s) => { for (let i = 0; i < 7; i++) { const a = rand() * 2 * PI, q = s * 0.8 * rand(), c = ['#ff7d78', '#ffab5e', '#a488d6', '#46b48e', '#ff9db4'][Math.floor(rand() * 5)], cx = x + cos(a) * q, cz = z + sin(a) * q; if (i % 2) k.puff(s * (0.2 + rand() * 0.2), c, cx, -0.5, cz, 0.9); else for (let j = 0; j < 5; j++) k.cyl(s * 0.055, s * (0.35 + rand() * 0.2), c, cx, -0.5, cz, { seg: 5, top: 0.6, turn: [cos(j * 1.3) * 0.6, 0, sin(j * 1.3) * 0.6], lines: false }); } };
-
+/* ── the lagoon itself: cliffs along the horizon ── */
+export const CLIFFS = [[9.5, -36, 1.6, 1.5], [13.4, -38, 2.4, 2.4], [17.4, -35, 1.5, 1.4], [38, -37, 2.8, 2.6], [58, -30, 4.4, 9], [-50, -34, 4.4, 9], [-60, -46, 6, 12]]; // x, z, r, height: along the horizon, and none behind the greeting
 const DRAW = { stocksense, diabetes, bangkok, eadd, about };
-export const buildIsland = (id) => { const k = makeKit(); DRAW[id](k, dice(LAND[id].seed * 977 | 0)); const rand = dice(LAND[id].seed * 313 | 0), { r, seed } = LAND[id]; for (let i = 0; i < 11; i++) { const a = (i / 11) * 2 * PI + rand() * 0.4, q = r * rim(a, seed) + 1.1 + rand() * 0.9; coral(k, rand, cos(a) * q, sin(a) * q, 0.7 + rand() * 0.6); } return k.done(); };
+export const buildIsland = (id) => { const k = makeKit(); DRAW[id](k, dice(LAND[id].seed * 977 | 0)); return k.done(); };
 export const buildCliffs = () => { const k = makeKit(), rand = dice(77); for (const [x, z, r, h] of CLIFFS) k.karst(r, h, rand, x, -0.5, z); return k.done(); };
 export const buildBoat = () => { const k = makeKit(); longtail(k, 0, 0, 0, '#d9694f', () => { for (const t of [-0.8, 0.45]) for (const s of [-0.2, 0.2]) k.cyl(0.025, 0.72, CREAM, t, 0.2, s, { seg: 5, lines: false }); k.box(1.6, 0.05, 0.62, GOLD, -0.18, 0.92, 0); crate(k, 0.8, 0.2, 0, 0.3); }); return k.done(); };
 export const buildTrain = () => { const k = makeKit(); for (let i = 0; i < 3; i++) { k.box(0.78, 0.4, 0.36, CREAM, (i - 1) * 0.82, 0, 0); k.box(0.64, 0.15, 0.37, NAVY, (i - 1) * 0.82, 0.17, 0, undefined, false); k.box(0.79, 0.06, 0.37, RED, (i - 1) * 0.82, 0.05, 0, undefined, false); } return k.done(); };
