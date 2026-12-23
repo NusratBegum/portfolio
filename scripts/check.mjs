@@ -10,8 +10,8 @@ const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applica
 const PROJECTS = ['stocksense', 'diabetes', 'bangkok', 'eadd'], ISLANDS = [...PROJECTS, 'about'];
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
-const open = async (width, height, { flat, lost, stuck, hash = '', motion = 'reduce' } = {}) => {
-  const page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: motion })).newPage();
+const open = async (width, height, { flat, lost, stuck, hash = '', motion = 'reduce', dpr = 1, sharpness } = {}) => {
+  const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, reducedMotion: motion })).newPage();
   page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   page.strangers = []; page.on('request', (r) => { if (!/^(http:\/\/site\.test\/|data:|blob:)/.test(r.url())) page.strangers.push(r.url()); });
   await page.route('http://site.test/**', (r) => { const f = new URL('.' + new URL(r.request().url()).pathname, dist); return r.fulfill({ path: f.pathname, contentType: TYPE[extname(f.pathname)] ?? 'application/octet-stream' }); });
@@ -19,6 +19,7 @@ const open = async (width, height, { flat, lost, stuck, hash = '', motion = 'red
   if (lost) await page.route('**/*.glb', (r) => r.abort());
   if (stuck) await page.route('**/*.glb', (r) => stuck.push(r));
   if (flat) await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  if (sharpness) await page.addInitScript(() => { window.sharpness = []; const look = () => { const c = document.querySelector('html.gl canvas'), s = c && c.width / innerWidth; if (c && s !== window.sharpness.at(-1)) window.sharpness.push(s); requestAnimationFrame(look); }; look(); }); // dots per pixel, each time it changes
   await page.goto('http://site.test/index.html' + hash);
   if (!flat && !lost && !stuck) await page.waitForSelector('html.gl', { state: 'attached', timeout: 30000 });
   await page.waitForTimeout(700);
@@ -36,6 +37,22 @@ const copy = async () => {
     assert.match(s.proof ?? '', /\d/, `${id}: one number that proves it`);
     assert(s.alt.length > 30 && !s.buttons.includes('Demo') && s.words <= 60, `${id}: picture described, button says what happens, ${s.words} words`);
   }
+};
+
+const facts = async () => { // who, where, what for: on the first screen, and the proof in About me
+  const page = await open(1280, 800, { flat: true }), hello = await page.locator('#hello').innerText(), about = await page.locator('#about').innerText();
+  for (const w of [/full-stack developer/i, /Bangkok/, /internship/]) assert.match(hello, w, `the greeting says ${w}`);
+  for (const w of [/Mahidol University/, /AZ-900/, /Google Data Analytics/, /Hult Prize 2021/]) assert.match(about, w, `About me says ${w}`);
+  assert.equal(await page.locator('#about a[href="tel:+66802240539"]').innerText(), '+66 80 224 0539', 'the phone number can be tapped');
+};
+
+const horizon = async (width, height) => { // a clean line where the sea meets the sky, just under the greeting, not a mist
+  const page = await open(width, height), under = await page.evaluate(() => Math.max(...[...document.querySelector('#hello').children].map((e) => e.getBoundingClientRect().bottom))), png = (await page.screenshot({ clip: { x: 0, y: 0, width, height: Math.round(height / 2) } })).toString('base64');
+  const line = await page.evaluate(async (b) => { // how many columns change tone sharply, row by row
+    const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, t = (x, y) => { const k = (y * i.width + x) * 4; return 0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2]; };
+    let best = [0, 0]; for (let y = 4; y < i.height - 4; y++) { let n = 0; for (let x = 0; x < i.width; x += 4) if (t(x, y - 2) - t(x, y + 2) > 14) n++; if (n > best[0]) best = [n, y]; } return { share: best[0] / (i.width / 4), y: best[1] };
+  }, png);
+  assert(line.share > 0.45, `the horizon is one clear line, ${Math.round(line.share * 100)}% of the width`); assert(line.y >= under - 2, `and it lies under the greeting (${line.y} against ${Math.round(under)})`);
 };
 
 const map = async (width, height) => { // the first screen: few words, one typeface, nothing touching anything else
@@ -101,6 +118,14 @@ const slow = async () => { // the models are still on their way after ten second
   await Promise.all(stuck.map((r) => r.continue())); await page.waitForTimeout(1500); assert.equal(await page.locator('canvas').count(), 0, 'and nothing jumps in on top of the page being read');
 };
 
+const smooth = async () => { // a slow device gets a softer picture in small steps, never below one dot per pixel, and a resize does not undo it
+  const page = await open(420, 300, { motion: 'no-preference', dpr: 2, sharpness: true }), seen = () => page.evaluate(() => window.sharpness);
+  for (let i = 0; i < 80 && (await seen()).at(-1) > 1.05; i++) await page.waitForTimeout(300);
+  const steps = await seen(); assert(steps[0] > 1.9 && steps.length > 2 && steps.at(-1) >= 1, `it steps down gently: ${steps}`);
+  for (let i = 1; i < steps.length; i++) assert(steps[i] < steps[i - 1] && steps[i] > steps[i - 1] * 0.7, `no big jumps: ${steps}`);
+  await page.setViewportSize({ width: 430, height: 300 }); await page.waitForTimeout(600); assert((await seen()).at(-1) <= steps.at(-1) + 0.02, 'a resize keeps it');
+};
+
 const press = async () => { // point at the island itself, open it, go back with Escape and with the browser's Back
   const page = await open(1440, 900), label = await box(page, '#map a[href="#bangkok"]');
   await page.mouse.click(label.x + label.width / 2, label.y - 70); await page.waitForTimeout(400);
@@ -164,7 +189,7 @@ const access = async () => { // axe, WCAG 2 A and AA, on the map, on an open car
   }
 };
 
-const jobs = { site, access, copy, contrast, deep, light, models, slow, press, flight, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
+const jobs = { facts, 'horizon desktop': () => horizon(1440, 900), 'horizon phone': () => horizon(390, 844), 'horizon phone on its side': () => horizon(844, 390), site, access, copy, contrast, deep, light, models, slow, smooth, press, flight, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
 const names = process.argv[2] ? [process.argv[2]] : Object.keys(jobs); // name one part to run it alone
 let bad = 0;
 const run = async () => { for (let n; (n = names.shift());) await jobs[n]().then(() => console.log('ok  ', n), (e) => { bad++; console.log('FAIL', n, e.message.split('\n')[0]); }); };

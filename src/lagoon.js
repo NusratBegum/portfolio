@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { dress, makeFlamingo } from './flamingo.js';
-import { clock, lit } from './kit.js';
+import { bend, clock, lit } from './kit.js';
 import { LAND, CLIFFS, buildIsland, buildCliffs, buildBoat, buildTrain } from './islands.js';
 
 const { sin, cos, PI, min, max, hypot } = Math;
@@ -11,11 +11,11 @@ const $ = (q) => document.querySelector(q), root = document.documentElement;
 const mix = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t), clamp = (t, a = 0, b = 1) => min(b, max(a, t));
 const damp = (k, dt) => 1 - Math.exp(-k * dt), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const HAZE = getComputedStyle(root).getPropertyValue('--haze').trim();
+const [SKY, HAZE, MIST] = ['--sky', '--haze', '--mist'].map((v) => getComputedStyle(root).getPropertyValue(v).trim());
 
 const renderer = new THREE.WebGLRenderer({ antialias: true }); // throws without WebGL: the plain page stays
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 1, 600); scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 60, 140);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(25, 1, 1, 900); scene.fog = new THREE.Fog(MIST, 60, 140);
 const plain = (color, more) => new THREE.MeshBasicMaterial({ color, ...more });
 const add = (to, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); to.add(o); return o; };
 
@@ -31,7 +31,7 @@ const parts = dress(islands), ROW = { stocksense: -260, diabetes: -140, desk: 0,
 const unpack = (to, id) => { islands.scene.scale.setScalar(1 / 20); islands.scene.position.x = -ROW[id] / 20; for (const n in parts) if (n.startsWith(id + '_') && !n.endsWith('_sand')) to.attach(parts[n]); }; // 20 mm there is 1 here; the land comes from islands.js
 const PLACES = { // wide, tall, and how the 3D Build stands: x, z, scale
   stocksense: { wide: [-16, -8.2], tall: [-4.1, -0.4], build: [0, -0.35, 1.2] }, diabetes: { wide: [-8.6, 8.4], tall: [4.1, -0.4], build: [0, -0.35, 1.18] },
-  bangkok: { wide: [8.6, 8.4], tall: [-4.1, 12.9], build: [0.2, 0.1, 1.02] }, eadd: { wide: [16, -8.2], tall: [4.1, 13.9], build: [0.35, -0.35, 1] }, about: { wide: [0, -2], tall: [0, -13.6] },
+  bangkok: { wide: [8.6, 8.4], tall: [-4.1, 12.9], build: [0.2, 0.1, 1.02] }, eadd: { wide: [16.4, -10.6], tall: [4.1, 13.9], build: [0.35, -0.35, 1] }, about: { wide: [0, -2], tall: [0, -13.6] },
 };
 const desk = new THREE.Group(), TAP = 1.65; // how far the kick swings for the toes to reach the keys
 const spots = Object.entries(PLACES).map(([id, at], n) => {
@@ -42,18 +42,19 @@ const spots = Object.entries(PLACES).map(([id, at], n) => {
 });
 const spot = Object.fromEntries(spots.map((s) => [s.id, s])), home = spot.about, haze = parts.bangkok_haze.position.x;
 const train = buildTrain(); train.position.set(0, 2.78, -1.42); spot.bangkok.land.add(train);
-const beam = add(spot.eadd.land, new THREE.ConeGeometry(1.7, 8, 28, 1, true).translate(0, -4, 0).rotateZ(PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float far; void main() { far = position.x / 8.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float far; void main() { gl_FragColor = vec4(1., .95, .66, .5 * (1. - far)); }' }), 0.35, 1.45 + 4.1, -0.35); // it fades out over the water
+const beam = add(spot.eadd.land, new THREE.ConeGeometry(1.7, 8, 28, 1, true).translate(0, -4, 0).rotateZ(PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { bend }, vertexShader: 'varying float far;\n#include <common>\nvoid main() { far = position.x / 8.; vec3 transformed = position;\n#include <project_vertex>\n}', fragmentShader: 'varying float far; void main() { gl_FragColor = vec4(1., .95, .66, .5 * (1. - far)); }' }), 0.35, 1.45 + 4.1, -0.35); // it fades out over the water
 scene.add(buildCliffs());
 
 /* ── the water: it knows every coast, so foam, shallows and depth follow the land ── */
-const COAST = spots.length + CLIFFS.length, coast = { value: [...spots.map((s) => new THREE.Vector4(0, 0, s.r, s.seed)), ...CLIFFS.map(([x, z, r]) => new THREE.Vector4(x, z, r * 0.86, 0.4))] };
+const COAST = spots.length + CLIFFS.length, coast = { value: [...spots.map((s) => new THREE.Vector4(0, 0, s.r, 0)), ...CLIFFS.map(([x, z, r]) => new THREE.Vector4(x, z, r * 0.86, 0))] };
+const turns = (f) => ({ value: [...spots, ...CLIFFS.map(() => ({ seed: 0.4 }))].map(({ seed }) => new THREE.Vector3(f(seed), f(2.1 * seed), f(3.7 * seed))) }), seedSin = turns(sin), seedCos = turns(cos); // the outline is the same as rim() in kit.js, worked out here once instead of for every pixel
 const sea = lit({ color: '#ffffff', transparent: true });
 sea.onBeforeCompile = (s) => {
-  Object.assign(s.uniforms, { clock, coast }); s.vertexShader = 'varying vec2 W;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nW = (modelMatrix * vec4(position, 1.)).xz;');
-  const lagoon = `varying vec2 W; uniform float clock; uniform vec4 coast[${COAST}];
+  Object.assign(s.uniforms, { clock, coast, bend, seedSin, seedCos }); s.vertexShader = 'varying vec2 W;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nW = (modelMatrix * vec4(position, 1.)).xz;');
+  const lagoon = `varying vec2 W; uniform float clock; uniform vec4 coast[${COAST}]; uniform vec3 seedSin[${COAST}], seedCos[${COAST}];
     float edge(float v, float at) { float w = fwidth(v) * .8 + 1e-4; return smoothstep(at - w, at + w, v); }
-    vec2 roll(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-    float shore(vec2 p) { float d = 8.; for (int i = 0; i < ${COAST}; i++) { vec2 q = p - coast[i].xy; float l = length(q); if (l > coast[i].z + 12. || coast[i].z < .1) continue; float a = atan(q.y, q.x), s = coast[i].w; float e = l - coast[i].z * (1. + .06 * sin(2. * a + s) + .045 * sin(3. * a + 2.1 * s) + .025 * sin(5. * a + 3.7 * s)), h = max(2.6 - abs(d - e), 0.) / 2.6; d = min(d, e) - h * h * .65; } return d; }
+    vec2 roll(vec2 p) { vec3 q = fract(p.xyx * vec3(.1031, .103, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+    float shore(vec2 p) { float d = 8.; for (int i = 0; i < ${COAST}; i++) { vec2 q = p - coast[i].xy; float l = dot(q, q), n = coast[i].z + 12.; if (l > n * n || coast[i].z < .1) continue; l = sqrt(l) + 1e-4; q /= l; vec2 u = vec2(q.x * q.x - q.y * q.y, 2. * q.x * q.y), v = vec2(u.x * q.x - u.y * q.y, u.x * q.y + u.y * q.x), w = vec2(v.x * u.x - v.y * u.y, v.x * u.y + v.y * u.x); float e = l - coast[i].z * (1. + dot(vec3(.06, .045, .025), vec3(u.y, v.y, w.y) * seedCos[i] + vec3(u.x, v.x, w.x) * seedSin[i])), h = max(2.6 - abs(d - e), 0.) / 2.6; d = min(d, e) - h * h * .65; } return d; }
     float web(vec2 p) { vec2 c = floor(p), f = fract(p); float a = 8., b = 8.; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 g = vec2(x, y), o = .5 + .38 * sin(clock * .7 + 6.28 * roll(c + g)); float d = length(g + o - f); if (d < a) { b = a; a = d; } else b = min(b, d); } return b - a; }
     vec3 water(out float solid) {
       float d = shore(W) + .1 * sin(W.x * 1.3 + clock * .8) + .1 * sin(W.y * 1.7 - clock * .6), far = 1. - smoothstep(40., 150., length(vViewPosition));
@@ -66,11 +67,18 @@ sea.onBeforeCompile = (s) => {
     }\n`;
   s.fragmentShader = s.fragmentShader.replace('void main() {', lagoon + 'void main() {').replace('#include <color_fragment>', 'float solid; vec3 tint = water(solid); diffuseColor = vec4(pow(tint, vec3(2.2)), solid);');
 };
-const water = add(scene, new THREE.PlaneGeometry(700, 700).rotateX(-PI / 2), sea); water.receiveShadow = true;
-add(scene, new THREE.PlaneGeometry(700, 700).rotateX(-PI / 2), plain('#b9ecd9'), 0, -0.52); // the sandy floor under it
+const flat = new THREE.PlaneGeometry(560, 560, 120, 120).rotateX(-PI / 2), water = add(scene, flat, sea); water.receiveShadow = true;
+add(scene, flat, plain('#b9ecd9'), 0, -0.52); // the sandy floor under it
 
-/* ── sky ── */
-const clouds = [[-50, 13, -92, 4.2], [-19, 17, -100, 3.4], [25, 14, -96, 4.6], [58, 12, -90, 3.8]].map(([x, y, z, r]) => { const c = new THREE.Group(); for (const [dx, k] of [[-1.35, 0.62], [-0.45, 1], [0.6, 0.82], [1.4, 0.5]]) add(c, new THREE.SphereGeometry(r * k, 24, 12, 0, 2 * PI, 0, PI / 2), plain('#fffdf9', { fog: false }), dx * r, 0, k); c.position.set(x, y, z); c.userData = x; scene.add(c); return c; });
+/* ── sky: painted once per screen size; the clouds are half discs on a flat line, like the flamingo herself ── */
+const CLOUDS = [[0.6, 0.115, 0.034, [-1.5, 0.5, -0.65, 0.9, 0.45, 1.15, 1.5, 0.6]], [0.83, 0.2, 0.024, [-1.1, 0.6, 0, 1, 1.05, 0.7]], [0.47, 0.06, 0.017, [-0.9, 0.6, 0.1, 0.95, 1, 0.5]]]; // middle, base line, size, then pairs: where a disc sits and how big it is
+const paintSky = () => {
+  const w = innerWidth, h = innerHeight, k = renderer.getPixelRatio(), c = document.createElement('canvas'), x = c.getContext('2d'); c.width = w * k; c.height = h * k; x.scale(k, k);
+  const g = x.createLinearGradient(0, 0, 0, h * 0.34); g.addColorStop(0, SKY); g.addColorStop(1, HAZE); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  if (wide || open) for (const [cx, cy, size, discs] of CLOUDS) { // on a tall map the greeting has the whole sky
+    const r = size * max(w, h), y = cy * h; for (const [tint, low] of [['#ffffff', 0], ['#e6f1f7', 0.62]]) { x.save(); x.beginPath(); x.rect(0, y - r * (1.2 - low * 1.5), w, h); x.clip(); x.fillStyle = tint; x.beginPath(); for (let i = 0; i < discs.length; i += 2) { const q = cx * w + discs[i] * r, z = discs[i + 1] * r; x.moveTo(q + z, y); x.arc(q, y, z, 0, PI, true); } x.fill(); x.restore(); } }
+  scene.background?.dispose(); scene.background = new THREE.CanvasTexture(c); scene.background.colorSpace = THREE.SRGBColorSpace; scene.background.generateMipmaps = false; scene.background.minFilter = THREE.LinearFilter; scene.background.wrapS = THREE.RepeatWrapping;
+};
 const gulls = Array.from({ length: 7 }, (_, i) => { const g = new THREE.Group(), wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.17, 0, 0, 0.17, 0.55, 0.16, 0.05, 0, 0, -0.17, 0.55, 0.16, 0.05, 0.5, 0.16, -0.2, 0.5, 0.16, -0.2, 0.55, 0.16, 0.05, 1.2, 0, 0.2], 3)); for (const s of [1, -1]) add(g, wing, plain('#ffffff', { side: THREE.DoubleSide })).scale.x = s; add(g, new THREE.SphereGeometry(1, 10, 8), plain('#f3f7f8')).scale.set(0.1, 0.1, 0.36); g.scale.setScalar(0.6); g.userData = { r: 6 + i * 2.6, h: 8 + (i % 3) * 1.6, v: 0.16 - i * 0.012, a: i * 1.9 }; scene.add(g); return g; });
 const boat = buildBoat(); scene.add(boat);
 
@@ -99,29 +107,36 @@ const frame = (at, tilt, yaw, [left, right, bottom], sets) => { // sets: points,
   }
   return { at, d, tilt, x, y };
 };
-const ringOf = (s, high, round = 1.12) => [...Array.from({ length: 10 }, (_, i) => V3(cos(i * 0.628) * s.r * round, 0, sin(i * 0.628) * s.r * round)), ...[-1, 1].map((q) => V3(q * s.r * 0.6, high, 0))].map((p) => p.add(s.g.position)), herHead = (s) => { const { at, size } = perch(s); return [-0.7, 0.4].map((q) => V3(q * size, 5.15 * size, 0).add(at)); };
+const PAST = 1.22, level = (v, line) => { // bends the sea until its horizon lies on this line of the screen
+  const want = ((innerHeight / 2 - v.y - line) * TAN * 2) / innerHeight, top = (b) => { let p = -1, at = 1; for (let u = 1; u < 9; u += 0.04) { const q = (Math.tan(v.tilt) * (u - 1) - v.at.y / v.d / cos(v.tilt) - b * max(0, u - PAST) ** 2) / u; if (q > p) { p = q; at = u; } } return [p, at]; };
+  let a = 0, b = 60; for (let i = 0; i < 24; i++) if (top((a + b) / 2)[0] > want) a = (a + b) / 2; else b = (a + b) / 2; return { ...v, b, far: 1.15 + (top(b)[1] - 1.15) * 2.4 }; // far: how deep the mist is, thin enough to leave the line clear
+};
+const ringOf = (s, high, round = 1.12) => [...Array.from({ length: 10 }, (_, i) => V3(cos(i * 0.628) * s.r * round, 0, sin(i * 0.628) * s.r * round)), ...[-1, 1].map((q) => V3(q * s.r * 0.6, high, 0))].concat((wide && s.also || []).map((p) => V3(...p))).map((p) => p.add(s.g.position)), herHead = (s) => { const { at, size } = perch(s); return [-0.7, 0.4].map((q) => V3(q * size, 5.15 * size, 0).add(at)); };
 let views = {}; // worked out once per screen size
 const look = () => {
-  const w = innerWidth, h = innerHeight, hello = $('#hello').lastElementChild.getBoundingClientRect().bottom + 10, middle = spots.reduce((v, s) => v.add(s.g.position), V3()).divideScalar(spots.length); views = { map: frame(middle, wide ? 0.5 : 0.74, 0, [wide ? 26 : 12, w - (wide ? 26 : 12), h - (h < 480 ? 54 : wide ? 78 : 62)], [[spots.flatMap((s) => ringOf(s, s === home ? 1 : s.high)), hello], [herHead(home), wide ? min(hello, 74) : hello]]) };
-  for (const s of spots) { const sheet = $(`#${s.id}`).getBoundingClientRect(), box = wide ? [30, w - sheet.width - 54, h - 34] : [10, w - 10, h - sheet.height - 22]; views[s.id] = frame(V3(-0.5, s === home ? 3.4 : 2.1, 0).add(s.g.position), wide ? 0.2 : 0.23, wide ? 0.16 : 0.1, box, [[[...ringOf(s, s.high, 1.32), ...herHead(s)], wide ? 30 : 52]]); }
+  const w = innerWidth, h = innerHeight, hello = max(...[...$('#hello').children].map((e) => e.getBoundingClientRect().bottom)) + 10, middle = spots.reduce((v, s) => v.add(s.g.position), V3()).divideScalar(spots.length); views = { map: frame(middle, wide ? 0.5 : 0.74, 0, [wide ? 26 : 12, w - (wide ? 26 : 12), h - (h < 480 ? 54 : wide ? 78 : 62)], [[spots.filter((s) => !wide || s.wide[0] <= 0).flatMap((s) => ringOf(s, s === home ? 1 : s.high)), hello], [spots.filter((s) => wide && s.wide[0] > 0).flatMap((s) => ringOf(s, s.high)).concat(herHead(home)), wide ? min(hello, 74) : hello]]) }; views.map = level(views.map, hello - 2);
+  for (const s of spots) { const sheet = $(`#${s.id}`).getBoundingClientRect(), box = wide ? [30, w - sheet.width - 54, h - 34] : [10, w - 10, h - sheet.height - 22]; views[s.id] = level(frame(V3(-0.5, s === home ? 3.4 : 2.1, 0).add(s.g.position), wide ? 0.2 : 0.23, wide ? 0.16 : 0.1, box, [[[...ringOf(s, s.high, 1.32), ...herHead(s)], wide ? 30 : 52]]), h * (wide ? 0.27 : 0.17)); }
 };
-const now = { at: V3(), d: 60, tilt: 0.5, x: 0, y: 0, yaw: 0 };
+const now = { at: V3(), d: 60, tilt: 0.5, x: 0, y: 0, b: 0, far: 2, yaw: 0 };
 const aimCamera = (k) => {
-  const v = views[open?.id ?? 'map'], sway = CALM ? 0 : mouse.x * 0.045; now.at.lerp(v.at, k); for (const p of ['d', 'tilt', 'x', 'y']) now[p] = mix(now[p], v[p], k); now.yaw = mix(now.yaw, (open ? (wide ? 0.16 : 0.1) : 0) + turned + sway, k);
-  camera.position.set(sin(now.yaw) * cos(now.tilt), sin(now.tilt), cos(now.yaw) * cos(now.tilt)).multiplyScalar(now.d).add(now.at); camera.lookAt(now.at); camera.near = now.d * 0.12; scene.fog.near = now.d * 1.12; scene.fog.far = now.d * 1.12 + 62; camera.setViewOffset(innerWidth, innerHeight, now.x, now.y, innerWidth, innerHeight); camera.updateMatrixWorld();
+  const v = views[open?.id ?? 'map'], sway = CALM ? 0 : mouse.x * 0.045; now.at.lerp(v.at, k); for (const p of ['d', 'tilt', 'x', 'y', 'b', 'far']) now[p] = mix(now[p], v[p], k); now.yaw = mix(now.yaw, (open ? (wide ? 0.16 : 0.1) : 0) + turned + sway, k);
+  camera.position.set(sin(now.yaw) * cos(now.tilt), sin(now.tilt), cos(now.yaw) * cos(now.tilt)).multiplyScalar(now.d).add(now.at); camera.lookAt(now.at); camera.near = now.d * 0.12; bend.value.set(now.d * PAST, now.b / now.d); scene.fog.near = now.d * 1.15; scene.fog.far = now.d * now.far; camera.setViewOffset(innerWidth, innerHeight, now.x, now.y, innerWidth, innerHeight); camera.updateMatrixWorld();
 };
+/* a slow graphics chip gets a softer picture in small steps, then fewer shadow updates: [sharpness, frames per shadow (0: only when something lands)] */
+const LADDER = [[1, 2], [0.82, 2], [0.68, 3], [0.5, 0]]; let step = 0, frames = 0;
+const sharpen = () => { const best = min(devicePixelRatio, 2, Math.sqrt(5.2e6 / (innerWidth * innerHeight))); renderer.setPixelRatio(max(min(1, best), best * LADDER[step][0])); };
 const resize = () => {
-  wide = innerWidth / innerHeight > 1; root.classList.toggle('wide', wide); renderer.setPixelRatio(min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight;
+  wide = innerWidth / innerHeight > 1; root.classList.toggle('wide', wide); sharpen(); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight;
   big = wide ? 2.2 : 1.9; const apart = wide ? clamp(innerWidth / innerHeight / 1.6, 1, 1.45) : clamp(innerWidth / innerHeight / 0.42, 1, 1.6); // spread the islands sideways as far as the screen is wide
   for (const s of spots) { const [x, z] = wide ? s.wide : s.tall; s.g.position.set(x * apart, 0, z); coast.value[s.n].x = x * apart; coast.value[s.n].y = z; } desk.scale.setScalar(big * 0.214); desk.position.set(big * 0.87, home.top, big * -0.2); // the left keys lie where her toes come down
-  drawn = null; if (flight) flight.to = perch(stand); else if (stand) land(); look(); aimCamera(1); light();
+  drawn = null; if (flight) flight.to = perch(stand); else if (stand) land(); look(); aimCamera(1); light(); paintSky();
 };
 const light = () => open ? shine(open.g.position, 11) : shine(V3(), wide ? 26 : 23);
 
 /* ── choosing an island: the address keeps it, so Back works and links can be shared ── */
 const choose = () => {
   const s = spot[location.hash.slice(1)] ?? null; if (s === open) return;
-  const was = open; $('.open')?.classList.remove('open'); open = s; turn = 0; root.classList.toggle('away', !!s); light();
+  const was = open; $('.open')?.classList.remove('open'); open = s; turn = 0; root.classList.toggle('away', !!s); light(); if (!wide && !s !== !was) paintSky();
   for (const t of spots) t.tag.inert = !!s; $('#hello').inert = !!s; $('#back').inert = !s;
   if (s) { const sheet = $(`#${s.id}`); sheet.classList.add('open'); sheet.scrollTop = 0; sheet.querySelector('h2').focus({ preventScroll: true }); } else was?.tag.focus({ preventScroll: true });
   flyTo(s ?? home); if (CALM) { turned = 0; aimCamera(1); }
@@ -146,17 +161,18 @@ const P = V3(), gaze = [0, 0]; let last = 0, T = 0, slow = 0, beat = 0, drawn;
 const pulse = (t, at, long) => { const k = (t - at) / long; return k > 0 && k < 1 ? sin(PI * k) : 0; };
 const tick = (ms) => {
   const dt = min(0.1, (ms - last) / 1000 || 0.016); slow = ms - last > 26 ? slow + min(20, (ms - last) / 26) : max(0, slow - 1); last = ms; T += dt; if (!CALM) clock.value = T;
-  if (slow > 50) { slow = 0; if (renderer.getPixelRatio() > 1) renderer.setPixelRatio(1); else renderer.shadowMap.autoUpdate = false; } // a slow graphics chip gets fewer pixels, then still shadows
+  if (slow > 50 && LADDER[step + 1]) { slow = 0; step++; sharpen(); }
+  const every = LADDER[step][1]; if (!CALM && every && frames++ % every === 0) renderer.shadowMap.needsUpdate = true;
   turned = mix(turned, turn, CALM ? 1 : damp(7, dt));
   for (const s of spots) {
     s.born = min(1, s.born + (T > 0.15 + s.n * 0.12 ? dt / 1.1 : 0)); s.show = mix(s.show, open && s !== open && (!wide || s.g.position.z > open.g.position.z + 3) ? 0 : 1, CALM ? 1 : damp(5, dt)); const b = (1 - (1 - s.born) ** 4) * s.show; // islands in front of the open one dip out of the way, on a phone all of them do
     s.lift = mix(s.lift, over === s.id || s.tag.matches(':focus-visible') ? 1 : 0, damp(9, dt)); s.land.position.y = (b - 1) * 8 + s.lift * 0.16; s.land.visible = b > 0.02; coast.value[s.n].z = s.r * b;
-    P.set(0, 0, s.r * 1.12 + (wide ? 0.55 : 0.4)).add(s.g.position).project(camera); s.tag.style.transform = `translate(${((P.x + 1) / 2) * innerWidth}px,${((1 - P.y) / 2) * innerHeight}px) translateX(-50%)`;
+    P.set(...(wide && s.label || [0, 0, s.r * 1.12 + (wide ? 0.55 : 0.4)])).add(s.g.position).project(camera); s.tag.style.transform = `translate(${((P.x + 1) / 2) * innerWidth}px,${((1 - P.y) / 2) * innerHeight}px) translateX(-50%)`;
   }
   if (!CALM) { parts.bangkok_haze.position.x = haze + sin(T * 0.35) * 0.35; train.position.x = 2.2 * sin(T * 0.32); }
   beam.rotation.y = 2.5 + (CALM ? 0 : T * 0.45); beam.rotation.z = 0.03;
   const far = T * 0.05 + 1.2, back = (wide ? -8.2 : -13.4) - 10; boat.position.set(cos(far) * 24, 0.02 + (CALM ? 0 : 0.04 * sin(T * 1.7)), back + sin(far) * 3.4); boat.rotation.y = -Math.atan2(cos(far) * 3.4, -sin(far) * 24);
-  clouds.forEach((c, i) => { c.position.x = c.userData + (CALM ? 0 : 3 * sin(T * 0.05 + i)); });
+  scene.background.offset.x = turned * 0.25 + (CALM ? 0 : 0.012 * sin(T * 0.06)); // clouds drift, and slide by when you look around
   for (const g of gulls) { const { r, h, v, a } = g.userData, q = a + (CALM ? 0 : T * v); g.position.set(cos(q) * r * 1.5, h + sin(q * 3), -5 + sin(q) * r); g.rotation.y = -q; g.children.slice(0, 2).forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (0.15 + 0.4 * sin((CALM ? 0 : T * 5) + a)); }); }
   const t5 = CALM ? 0 : T % 5; // the drawing's own five-second loop: a slow kick, two wing beats, three blinks
   if (flight) {

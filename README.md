@@ -18,7 +18,7 @@ scripts/check.mjs     drives the finished build in a real browser
 ```bash
 npm install
 npm run dev
-npm run build && npm run check                  # every check, about a minute
+npm run build && npm run check                  # every check, a little over a minute
 npm run check 'map phone'                       # one of them
 PW_CHROMIUM=/path/to/chromium npm run check     # with your own Chromium
 ```

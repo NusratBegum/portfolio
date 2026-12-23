@@ -3,6 +3,11 @@ import * as THREE from 'three';
 
 const { PI, sin, cos } = Math;
 export const clock = { value: 0 };
+/* the world falls away behind what you look at, like a small planet, so the sea ends in a clean horizon. bend: where that starts, and how fast */
+export const bend = { value: new THREE.Vector2(1e4, 0) };
+THREE.ShaderChunk.common += '\nuniform vec2 bend;';
+THREE.ShaderChunk.project_vertex += '\nif (!isOrthographic) { float past = max(0., -mvPosition.z - bend.x); mvPosition.y -= bend.y * past * past; gl_Position = projectionMatrix * mvPosition; }'; // the sun's shadow camera is orthographic and stays straight
+THREE.Material.prototype.onBeforeCompile = (s) => { s.uniforms.bend = bend; };
 export const rim = (a, seed) => 1 + 0.06 * sin(2 * a + seed) + 0.045 * sin(3 * a + 2.1 * seed) + 0.025 * sin(5 * a + 3.7 * seed); // the outline of an island; the water draws the same one
 export const dice = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // the same "random" lagoon on every visit
 
@@ -11,7 +16,7 @@ const steps = new THREE.DataTexture(new Uint8Array([120, 135, 205, 255]), 4, 1, 
 export const lit = (more) => new THREE.MeshToonMaterial({ gradientMap: steps, ...more });
 const solid = lit({ vertexColors: true, side: THREE.DoubleSide }), ink = new THREE.LineBasicMaterial({ color: '#1c2c66', transparent: true, opacity: 0.42 });
 solid.onBeforeCompile = (s) => { // leaves move in the wind
-  s.uniforms.clock = clock;
+  Object.assign(s.uniforms, { clock, bend });
   s.vertexShader = 'attribute float sway; uniform float clock;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += sway * vec2(sin(clock * 1.4 + position.x * .6 + position.z), cos(clock * 1.1 + position.z * .7)) * .16;');
 };
 

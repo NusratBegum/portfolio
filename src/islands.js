@@ -5,10 +5,11 @@ import { makeKit, dice, rim } from './kit.js';
 const { PI, sin, cos, hypot, atan2 } = Math;
 const SAND = '#f8dfae', DUNE = '#e3b97a', GRASS = '#93d488', BANK = '#5cae70', LAWN = '#aee395', STONE = '#f1e6d4', WALL = '#cdbca2', WOOD = '#d79a63', BARK = '#a5683f', CREAM = '#fff8ec', NAVY = '#2f4299', RED = '#cf4444', PINK = '#ff9393', GOLD = '#ffc13d', LEAF = '#4fae6e', MINT = '#7fd0b4';
 
-/* r and seed draw the outline (land and water use the same one), top is where the 3D Build stands */
+/* r and seed draw the outline (land and water use the same one), top is where the 3D Build stands, high is how far it reaches up.
+   also: things out on the water that must stay in the picture; label: where its name goes on a wide screen, clear of them */
 export const LAND = {
-  stocksense: { r: 3.9, seed: 1.3, top: 0.98, high: 4.9 }, diabetes: { r: 3.7, seed: 2.2, top: 1.25, high: 5.1 },
-  bangkok: { r: 4.1, seed: 4.1, top: 0.8, high: 5.6 }, eadd: { r: 3.7, seed: 5.2, top: 1.75, high: 6.9 }, about: { r: 4.2, seed: 0.6, top: 0.62, high: 4.4 },
+  stocksense: { r: 3.9, seed: 1.3, top: 0.98, high: 5.5, also: [[-5.3, 0, 5], [-4.4, 0, 6.7]], label: [-0.7, 0, 7.3] }, diabetes: { r: 3.7, seed: 2.2, top: 1.25, high: 5.1 },
+  bangkok: { r: 4.1, seed: 4.1, top: 0.8, high: 5.6 }, eadd: { r: 3.7, seed: 5.2, top: 1.75, high: 6.9, also: [[5.3, 0, 6.8]], label: [-0.9, 0, 5.9] }, about: { r: 4.2, seed: 0.6, top: 0.62, high: 4.4 },
 };
 
 /* ── things that appear on more than one island ── */
@@ -115,7 +116,7 @@ const about = (k, rand) => {
 };
 
 /* ── the lagoon itself: cliffs in the haze and a reef under the clear water ── */
-export const CLIFFS = [[-50, -28, 3.6, 8], [-62, -40, 6, 13], [-34, -78, 5, 9], [-15, -86, 5, 9], [15, -72, 4.6, 8], [31, -56, 4, 8], [49, -33, 4.4, 9], [58, -46, 6, 13], [66, -18, 4.6, 9], [-78, -62, 9, 17], [-52, -92, 8, 14], [44, -88, 8, 14], [84, -62, 9, 17], [0, -104, 7, 9]];
+export const CLIFFS = [[9.5, -44, 1.9, 3.4], [14, -47, 2.9, 6], [18.6, -43, 1.7, 3.2], [38, -45, 3.4, 5.6], [58, -30, 4.4, 9], [-50, -34, 4.4, 9], [-60, -46, 6, 12]]; // x, z, r, height: along the horizon, and none behind the greeting
 const coral = (k, rand, x, z, s) => { for (let i = 0; i < 7; i++) { const a = rand() * 2 * PI, q = s * 0.8 * rand(), c = ['#ff7d78', '#ffab5e', '#a488d6', '#46b48e', '#ff9db4'][Math.floor(rand() * 5)], cx = x + cos(a) * q, cz = z + sin(a) * q; if (i % 2) k.puff(s * (0.2 + rand() * 0.2), c, cx, -0.5, cz, 0.9); else for (let j = 0; j < 5; j++) k.cyl(s * 0.055, s * (0.35 + rand() * 0.2), c, cx, -0.5, cz, { seg: 5, top: 0.6, turn: [cos(j * 1.3) * 0.6, 0, sin(j * 1.3) * 0.6], lines: false }); } };
 
 const DRAW = { stocksense, diabetes, bangkok, eadd, about };
