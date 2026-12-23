@@ -1,0 +1,183 @@
+/* The flamingo's lagoon: one island per project, her desk in the middle, and she flies to the island you pick.
+   assets/flamingo.glb and assets/islands.glb are 3D Builds (made with design/lagoon/export.mjs in the Portfolio-New repo); islands.js puts the land and the small things around them. */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { dress, makeFlamingo } from './flamingo.js';
+import { clock, lit } from './kit.js';
+import { LAND, CLIFFS, buildIsland, buildCliffs, buildBoat, buildTrain } from './islands.js';
+
+const { sin, cos, PI, min, max, hypot } = Math;
+const $ = (q) => document.querySelector(q), root = document.documentElement;
+const mix = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t), clamp = (t, a = 0, b = 1) => min(b, max(a, t));
+const damp = (k, dt) => 1 - Math.exp(-k * dt), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HAZE = getComputedStyle(root).getPropertyValue('--haze').trim();
+
+const renderer = new THREE.WebGLRenderer({ antialias: true }); // throws without WebGL: the plain page stays
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 1, 600); scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 60, 140);
+const plain = (color, more) => new THREE.MeshBasicMaterial({ color, ...more });
+const add = (to, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); to.add(o); return o; };
+
+/* ── light: a warm sun from the left, and the sky and the water filling the shade ── */
+const sun = new THREE.DirectionalLight('#fff1dc', 2.15), sunAt = V3(-0.62, 0.86, 0.5).multiplyScalar(50); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight('#e9f4ff', '#bfe6dc', 1.95));
+const shine = (at, size) => { sun.target.position.copy(at); sun.position.copy(at).add(sunAt); Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 1, far: 130 }); sun.shadow.camera.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; };
+
+/* ── the map: where things stand on a wide and on a tall screen ── */
+const [flamingo, islands] = await Promise.all([new URL('./assets/flamingo.glb', import.meta.url), new URL('./assets/islands.glb', import.meta.url)].map((f) => new GLTFLoader().loadAsync(f.href))); // a file that fails to load leaves the plain page
+if (!root.classList.contains('three')) throw new Error('The lagoon came too late, the plain page is already showing');
+const parts = dress(islands), ROW = { stocksense: -260, diabetes: -140, desk: 0, bangkok: 140, eadd: 260 }; // mm: they stand side by side in one model
+const unpack = (to, id) => { islands.scene.scale.setScalar(1 / 20); islands.scene.position.x = -ROW[id] / 20; for (const n in parts) if (n.startsWith(id + '_') && !n.endsWith('_sand')) to.attach(parts[n]); }; // 20 mm there is 1 here; the land comes from islands.js
+const PLACES = { // wide, tall, and how the 3D Build stands: x, z, scale
+  stocksense: { wide: [-16, -8.2], tall: [-4.1, -0.4], build: [0, -0.35, 1.2] }, diabetes: { wide: [-8.6, 8.4], tall: [4.1, -0.4], build: [0, -0.35, 1.18] },
+  bangkok: { wide: [8.6, 8.4], tall: [-4.1, 12.9], build: [0.2, 0.1, 1.02] }, eadd: { wide: [16, -8.2], tall: [4.1, 13.9], build: [0.35, -0.35, 1] }, about: { wide: [0, -2], tall: [0, -13.6] },
+};
+const desk = new THREE.Group(), TAP = 1.65; // how far the kick swings for the toes to reach the keys
+const spots = Object.entries(PLACES).map(([id, at], n) => {
+  const g = new THREE.Group(), land = buildIsland(id), { r, top } = LAND[id]; g.add(land); scene.add(g);
+  if (id === 'about') { unpack(desk, 'desk'); land.add(desk); } else { const b = new THREE.Group(), [x, z, k] = at.build; unpack(b, id); b.scale.setScalar(k); b.position.set(x, top - 0.3 * k, z); land.add(b); }
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 3.6, 16), plain('#fff', { visible: false })); hit.position.y = 1.7; hit.userData.id = id; g.add(hit);
+  return { id, ...LAND[id], ...at, g, land, hit, tag: $(`#map a[href="#${id}"]`), lift: 0, show: 1, born: CALM ? 1 : 0, n };
+});
+const spot = Object.fromEntries(spots.map((s) => [s.id, s])), home = spot.about, haze = parts.bangkok_haze.position.x;
+const train = buildTrain(); train.position.set(0, 2.78, -1.42); spot.bangkok.land.add(train);
+const beam = add(spot.eadd.land, new THREE.ConeGeometry(1.7, 8, 28, 1, true).translate(0, -4, 0).rotateZ(PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float far; void main() { far = position.x / 8.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float far; void main() { gl_FragColor = vec4(1., .95, .66, .5 * (1. - far)); }' }), 0.35, 1.45 + 4.1, -0.35); // it fades out over the water
+scene.add(buildCliffs());
+
+/* ── the water: it knows every coast, so foam, shallows and depth follow the land ── */
+const COAST = spots.length + CLIFFS.length, coast = { value: [...spots.map((s) => new THREE.Vector4(0, 0, s.r, s.seed)), ...CLIFFS.map(([x, z, r]) => new THREE.Vector4(x, z, r * 0.86, 0.4))] };
+const sea = lit({ color: '#ffffff', transparent: true });
+sea.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, { clock, coast }); s.vertexShader = 'varying vec2 W;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nW = (modelMatrix * vec4(position, 1.)).xz;');
+  const lagoon = `varying vec2 W; uniform float clock; uniform vec4 coast[${COAST}];
+    float edge(float v, float at) { float w = fwidth(v) * .8 + 1e-4; return smoothstep(at - w, at + w, v); }
+    vec2 roll(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+    float shore(vec2 p) { float d = 8.; for (int i = 0; i < ${COAST}; i++) { vec2 q = p - coast[i].xy; float l = length(q); if (l > coast[i].z + 12. || coast[i].z < .1) continue; float a = atan(q.y, q.x), s = coast[i].w; float e = l - coast[i].z * (1. + .06 * sin(2. * a + s) + .045 * sin(3. * a + 2.1 * s) + .025 * sin(5. * a + 3.7 * s)), h = max(2.6 - abs(d - e), 0.) / 2.6; d = min(d, e) - h * h * .65; } return d; }
+    float web(vec2 p) { vec2 c = floor(p), f = fract(p); float a = 8., b = 8.; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 g = vec2(x, y), o = .5 + .38 * sin(clock * .7 + 6.28 * roll(c + g)); float d = length(g + o - f); if (d < a) { b = a; a = d; } else b = min(b, d); } return b - a; }
+    vec3 water(out float solid) {
+      float d = shore(W) + .1 * sin(W.x * 1.3 + clock * .8) + .1 * sin(W.y * 1.7 - clock * .6), far = 1. - smoothstep(40., 150., length(vViewPosition));
+      vec3 c = mix(mix(mix(vec3(.64, .94, .87), vec3(.33, .82, .81), edge(d, 1.25)), vec3(.13, .68, .73), edge(d, 2.9)), vec3(.055, .56, .65), edge(d, 5.2)); // four clean depths
+      if (d < 3.4 && far > .02) c = mix(c, vec3(.86, .99, .95), (1. - smoothstep(.045, .085, web(W * 1.15))) * .34 * (1. - smoothstep(.6, 3.4, d)) * far); // sunlight on the shallow floor
+      float foam = edge(d, .02) * (1. - edge(d, .24 + .07 * sin(clock * .9 + W.x))), ring = d + .5 - fract(clock * .11) * 1.1; foam = max(foam, edge(ring, 1.05) * (1. - edge(ring, 1.12)) * .8);
+      vec2 g = W * vec2(.3, .55), id = floor(g), q = fract(g) - .5, r = roll(id); q -= (r - .5) * vec2(.4, .5); float life = max(0., sin(clock * .6 + r.x * 40.)), y = q.y + .07 * cos(q.x * 19.); // short wave marks out on the deep
+      foam = max(foam, step(r.y, .55) * step(3.3, d) * (1. - edge(abs(y), .028)) * (1. - edge(abs(q.x), .17 * life)) * .75 * far);
+      solid = mix(.42, 1., smoothstep(1.7, 3.9, d)); solid = max(solid, foam); return mix(c, vec3(1.), foam);
+    }\n`;
+  s.fragmentShader = s.fragmentShader.replace('void main() {', lagoon + 'void main() {').replace('#include <color_fragment>', 'float solid; vec3 tint = water(solid); diffuseColor = vec4(pow(tint, vec3(2.2)), solid);');
+};
+const water = add(scene, new THREE.PlaneGeometry(700, 700).rotateX(-PI / 2), sea); water.receiveShadow = true;
+add(scene, new THREE.PlaneGeometry(700, 700).rotateX(-PI / 2), plain('#b9ecd9'), 0, -0.52); // the sandy floor under it
+
+/* ── sky ── */
+const clouds = [[-50, 13, -92, 4.2], [-19, 17, -100, 3.4], [25, 14, -96, 4.6], [58, 12, -90, 3.8]].map(([x, y, z, r]) => { const c = new THREE.Group(); for (const [dx, k] of [[-1.35, 0.62], [-0.45, 1], [0.6, 0.82], [1.4, 0.5]]) add(c, new THREE.SphereGeometry(r * k, 24, 12, 0, 2 * PI, 0, PI / 2), plain('#fffdf9', { fog: false }), dx * r, 0, k); c.position.set(x, y, z); c.userData = x; scene.add(c); return c; });
+const gulls = Array.from({ length: 7 }, (_, i) => { const g = new THREE.Group(), wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.17, 0, 0, 0.17, 0.55, 0.16, 0.05, 0, 0, -0.17, 0.55, 0.16, 0.05, 0.5, 0.16, -0.2, 0.5, 0.16, -0.2, 0.55, 0.16, 0.05, 1.2, 0, 0.2], 3)); for (const s of [1, -1]) add(g, wing, plain('#ffffff', { side: THREE.DoubleSide })).scale.x = s; add(g, new THREE.SphereGeometry(1, 10, 8), plain('#f3f7f8')).scale.set(0.1, 0.1, 0.36); g.scale.setScalar(0.6); g.userData = { r: 6 + i * 2.6, h: 8 + (i % 3) * 1.6, v: 0.16 - i * 0.012, a: i * 1.9 }; scene.add(g); return g; });
+const boat = buildBoat(); scene.add(boat);
+
+/* ── the flamingo ── */
+const { bird, set } = makeFlamingo(flamingo); scene.add(bird);
+const perch = (s) => s === home ? { at: V3(0, s.top, 0).add(s.g.position), yaw: PI / 2 - 0.3, size: big, look: 0 } : { at: V3(-s.r - 1, 0, 1.6).add(s.g.position), yaw: PI / 2 - 0.35, size: 1.2, look: 1 };
+let big = 1.6, open = null, flight = null, stand = null;
+const flyTo = (s) => { const to = perch(s), from = { at: bird.position.clone(), yaw: bird.rotation.y, size: bird.scale.x, look: stand === home ? 0 : 1 }, far = hypot(to.at.x - from.at.x, to.at.z - from.at.z); stand = s; if (CALM || far < 0.01) { flight = null; land(); arrive(); return; } flight = { from, to, t: 0, time: 1.1 + far * 0.05, high: 2.6 + far * 0.16, dir: Math.atan2(to.at.x - from.at.x, to.at.z - from.at.z) }; };
+const land = () => { const p = perch(stand); bird.position.copy(p.at); bird.rotation.y = p.yaw; bird.scale.setScalar(p.size); };
+const arrive = () => { root.dataset.bird = stand.id; renderer.shadowMap.needsUpdate = true; };
+const turnTo = (a, b, t) => a + Math.atan2(sin(b - a), cos(b - a)) * t;
+
+/* ripples where she lands or where you press the water */
+const drops = Array.from({ length: 6 }, () => ({ m: add(scene, new THREE.RingGeometry(0.95, 1, 72).rotateX(-PI / 2), plain('#ffffff', { transparent: true, opacity: 0, depthWrite: false }), 0, 0.03), t: 1 }));
+let drop = 0; const ripple = (x, z) => { const d = drops[drop++ % drops.length]; d.m.position.x = x; d.m.position.z = z; d.t = 0; };
+
+/* ── camera: it backs away until everything it should show fits its part of the screen ── */
+let wide = true, turn = 0, turned = 0; // turn: how far you dragged the view round
+const TAN = Math.tan((camera.fov * PI) / 360), X = V3(), Y = V3(), Z = V3(), Q = V3();
+const frame = (at, tilt, yaw, [left, right, bottom], sets) => { // sets: points, and the line on the screen they must stay under
+  const w = innerWidth, h = innerHeight; let d = 40, x = 0, y = 0; Z.set(sin(yaw) * cos(tilt), sin(tilt), cos(yaw) * cos(tilt)); X.set(cos(yaw), 0, -sin(yaw)); Y.crossVectors(Z, X);
+  for (let i = 0; i < 14; i++) {
+    let l = 1e9, r = -1e9, low = 1e9, k = 0; const tops = sets.map(([points, top]) => { let up = -1e9; for (const p of points) { Q.subVectors(p, at); const s = h / 2 / TAN / max(4, d - Q.dot(Z)), px = Q.dot(X) * s, py = Q.dot(Y) * s; l = min(l, px); r = max(r, px); low = min(low, py); up = max(up, py); } return [up, top]; });
+    k = (r - l) / (right - left); for (const [up, top] of tops) k = max(k, (up - low) / (bottom - top)); const spare = min(...tops.map(([up, top]) => bottom - top - (up - low))) / 2;
+    x = (l + r) / 2 - ((left + right) / 2 - w / 2); y = -low - (bottom - h / 2) + max(0, spare); d *= mix(1, k, 0.9);
+  }
+  return { at, d, tilt, x, y };
+};
+const ringOf = (s, high, round = 1.12) => [...Array.from({ length: 10 }, (_, i) => V3(cos(i * 0.628) * s.r * round, 0, sin(i * 0.628) * s.r * round)), ...[-1, 1].map((q) => V3(q * s.r * 0.6, high, 0))].map((p) => p.add(s.g.position)), herHead = (s) => { const { at, size } = perch(s); return [-0.7, 0.4].map((q) => V3(q * size, 5.15 * size, 0).add(at)); };
+let views = {}; // worked out once per screen size
+const look = () => {
+  const w = innerWidth, h = innerHeight, hello = $('#hello').lastElementChild.getBoundingClientRect().bottom + 10, middle = spots.reduce((v, s) => v.add(s.g.position), V3()).divideScalar(spots.length); views = { map: frame(middle, wide ? 0.5 : 0.74, 0, [wide ? 26 : 12, w - (wide ? 26 : 12), h - (h < 480 ? 54 : wide ? 78 : 62)], [[spots.flatMap((s) => ringOf(s, s === home ? 1 : s.high)), hello], [herHead(home), wide ? min(hello, 74) : hello]]) };
+  for (const s of spots) { const sheet = $(`#${s.id}`).getBoundingClientRect(), box = wide ? [30, w - sheet.width - 54, h - 34] : [10, w - 10, h - sheet.height - 22]; views[s.id] = frame(V3(-0.5, s === home ? 3.4 : 2.1, 0).add(s.g.position), wide ? 0.2 : 0.23, wide ? 0.16 : 0.1, box, [[[...ringOf(s, s.high, 1.32), ...herHead(s)], wide ? 30 : 52]]); }
+};
+const now = { at: V3(), d: 60, tilt: 0.5, x: 0, y: 0, yaw: 0 };
+const aimCamera = (k) => {
+  const v = views[open?.id ?? 'map'], sway = CALM ? 0 : mouse.x * 0.045; now.at.lerp(v.at, k); for (const p of ['d', 'tilt', 'x', 'y']) now[p] = mix(now[p], v[p], k); now.yaw = mix(now.yaw, (open ? (wide ? 0.16 : 0.1) : 0) + turned + sway, k);
+  camera.position.set(sin(now.yaw) * cos(now.tilt), sin(now.tilt), cos(now.yaw) * cos(now.tilt)).multiplyScalar(now.d).add(now.at); camera.lookAt(now.at); camera.near = now.d * 0.12; scene.fog.near = now.d * 1.12; scene.fog.far = now.d * 1.12 + 62; camera.setViewOffset(innerWidth, innerHeight, now.x, now.y, innerWidth, innerHeight); camera.updateMatrixWorld();
+};
+const resize = () => {
+  wide = innerWidth / innerHeight > 1; root.classList.toggle('wide', wide); renderer.setPixelRatio(min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight;
+  big = wide ? 2.2 : 1.9; const apart = wide ? clamp(innerWidth / innerHeight / 1.6, 1, 1.45) : clamp(innerWidth / innerHeight / 0.42, 1, 1.6); // spread the islands sideways as far as the screen is wide
+  for (const s of spots) { const [x, z] = wide ? s.wide : s.tall; s.g.position.set(x * apart, 0, z); coast.value[s.n].x = x * apart; coast.value[s.n].y = z; } desk.scale.setScalar(big * 0.214); desk.position.set(big * 0.87, home.top, big * -0.2); // the left keys lie where her toes come down
+  drawn = null; if (flight) flight.to = perch(stand); else if (stand) land(); look(); aimCamera(1); light();
+};
+const light = () => open ? shine(open.g.position, 11) : shine(V3(), wide ? 26 : 23);
+
+/* ── choosing an island: the address keeps it, so Back works and links can be shared ── */
+const choose = () => {
+  const s = spot[location.hash.slice(1)] ?? null; if (s === open) return;
+  const was = open; $('.open')?.classList.remove('open'); open = s; turn = 0; root.classList.toggle('away', !!s); light();
+  for (const t of spots) t.tag.inert = !!s; $('#hello').inert = !!s; $('#back').inert = !s;
+  if (s) { const sheet = $(`#${s.id}`); sheet.classList.add('open'); sheet.scrollTop = 0; sheet.querySelector('h2').focus({ preventScroll: true }); } else was?.tag.focus({ preventScroll: true });
+  flyTo(s ?? home); if (CALM) { turned = 0; aimCamera(1); }
+};
+addEventListener('hashchange', choose);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) location.hash = 'map'; });
+const mouse = { x: 0, y: 0 }, ray = new THREE.Raycaster(); let over = null, drag = null, dragged = false;
+const under = (e) => { mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = 1 - (e.clientY / innerHeight) * 2; ray.setFromCamera(mouse, camera); return ray.intersectObjects(spots.map((s) => s.hit))[0]?.object.userData.id; };
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, from: turn }; dragged = false; });
+addEventListener('pointerup', () => { drag = null; }); addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (drag && Math.abs(e.clientX - drag.x) > 6) dragged = true; if (drag && dragged) turn = clamp(drag.from - ((e.clientX - drag.x) / innerWidth) * 2.2, -0.75, 0.75); // drag to look around
+  const id = under(e); over = e.pointerType === 'touch' || open || dragged && drag ? null : id ?? null; canvas.style.cursor = over ? 'pointer' : drag ? 'grabbing' : 'grab';
+});
+canvas.addEventListener('pointerleave', () => { over = null; });
+canvas.addEventListener('click', (e) => { if (dragged) return; const id = under(e); if (open) { if (id !== open.id) location.hash = id ?? 'map'; } else if (id) location.hash = id; else { const p = ray.ray.intersectPlane(new THREE.Plane(V3(0, 1, 0), 0), V3()); if (p) ripple(p.x, p.z); } });
+for (const s of spots) { s.tag.addEventListener('pointerenter', () => { over = s.id; }); s.tag.addEventListener('pointerleave', () => { over = null; }); }
+
+/* ── every frame ── */
+const P = V3(), gaze = [0, 0]; let last = 0, T = 0, slow = 0, beat = 0, drawn;
+const pulse = (t, at, long) => { const k = (t - at) / long; return k > 0 && k < 1 ? sin(PI * k) : 0; };
+const tick = (ms) => {
+  const dt = min(0.1, (ms - last) / 1000 || 0.016); slow = ms - last > 26 ? slow + min(20, (ms - last) / 26) : max(0, slow - 1); last = ms; T += dt; if (!CALM) clock.value = T;
+  if (slow > 50) { slow = 0; if (renderer.getPixelRatio() > 1) renderer.setPixelRatio(1); else renderer.shadowMap.autoUpdate = false; } // a slow graphics chip gets fewer pixels, then still shadows
+  turned = mix(turned, turn, CALM ? 1 : damp(7, dt));
+  for (const s of spots) {
+    s.born = min(1, s.born + (T > 0.15 + s.n * 0.12 ? dt / 1.1 : 0)); s.show = mix(s.show, open && s !== open && (!wide || s.g.position.z > open.g.position.z + 3) ? 0 : 1, CALM ? 1 : damp(5, dt)); const b = (1 - (1 - s.born) ** 4) * s.show; // islands in front of the open one dip out of the way, on a phone all of them do
+    s.lift = mix(s.lift, over === s.id || s.tag.matches(':focus-visible') ? 1 : 0, damp(9, dt)); s.land.position.y = (b - 1) * 8 + s.lift * 0.16; s.land.visible = b > 0.02; coast.value[s.n].z = s.r * b;
+    P.set(0, 0, s.r * 1.12 + (wide ? 0.55 : 0.4)).add(s.g.position).project(camera); s.tag.style.transform = `translate(${((P.x + 1) / 2) * innerWidth}px,${((1 - P.y) / 2) * innerHeight}px) translateX(-50%)`;
+  }
+  if (!CALM) { parts.bangkok_haze.position.x = haze + sin(T * 0.35) * 0.35; train.position.x = 2.2 * sin(T * 0.32); }
+  beam.rotation.y = 2.5 + (CALM ? 0 : T * 0.45); beam.rotation.z = 0.03;
+  const far = T * 0.05 + 1.2, back = (wide ? -8.2 : -13.4) - 10; boat.position.set(cos(far) * 24, 0.02 + (CALM ? 0 : 0.04 * sin(T * 1.7)), back + sin(far) * 3.4); boat.rotation.y = -Math.atan2(cos(far) * 3.4, -sin(far) * 24);
+  clouds.forEach((c, i) => { c.position.x = c.userData + (CALM ? 0 : 3 * sin(T * 0.05 + i)); });
+  for (const g of gulls) { const { r, h, v, a } = g.userData, q = a + (CALM ? 0 : T * v); g.position.set(cos(q) * r * 1.5, h + sin(q * 3), -5 + sin(q) * r); g.rotation.y = -q; g.children.slice(0, 2).forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (0.15 + 0.4 * sin((CALM ? 0 : T * 5) + a)); }); }
+  const t5 = CALM ? 0 : T % 5; // the drawing's own five-second loop: a slow kick, two wing beats, three blinks
+  if (flight) {
+    const f = flight; f.t = min(1, f.t + dt / f.time); const k = ease(f.t), up = sin(PI * clamp(f.t * 1.02)), air = ease(clamp(min(f.t / 0.16, (1 - f.t) / 0.2)));
+    bird.position.lerpVectors(f.from.at, f.to.at, k); bird.position.y += up * f.high; bird.scale.setScalar(mix(f.from.size, f.to.size, k));
+    bird.rotation.y = f.t < 0.8 ? turnTo(f.from.yaw, f.dir, ease(clamp(f.t / 0.2))) : turnTo(f.dir, f.to.yaw, ease((f.t - 0.8) / 0.2)); bird.rotation.z = air * 0.1 * sin(T * 1.8);
+    set({ fly: air, flap: sin(T * 13) * 0.6, look: f.t < 0.5 ? mix(f.from.look, 1, ease(clamp(f.t / 0.16))) : mix(1, f.to.look, ease(clamp((f.t - 0.84) / 0.16))) });
+    if (f.t === 1) { if (stand !== home) ripple(bird.position.x, bird.position.z); flight = null; bird.rotation.z = 0; arrive(); }
+  } else if (stand) {
+    gaze[0] = mix(gaze[0], (stand === home ? -1 : 1) * clamp(mouse.x * 0.5 + 0.5) * 2 + (stand === home ? 1 : -1), damp(6, dt)); gaze[1] = mix(gaze[1], mouse.y, damp(6, dt)); // her eyes follow the pointer
+    set({ look: stand === home ? 0 : 1, kick: CALM ? 0 : (stand === home ? TAP : 1) * (0.5 - 0.5 * cos(PI * T)), flutter: pulse(t5, 0.85, 0.27) + pulse(t5, 1.4, 0.27) + pulse(t5, 3.12, 0.22) + pulse(t5, 3.55, 0.25), fan: sin(CALM ? 0 : (T * 2 * PI) / 1.9), blink: pulse(t5, 0.02, 0.18) + pulse(t5, 0.57, 0.18) + pulse(t5, 2, 0.18), gaze: CALM ? [0, 0] : gaze });
+    if (!CALM && stand !== home && T - beat > 2.6) { beat = T; ripple(bird.position.x, bird.position.z); }
+  }
+  for (const d of drops) if (d.t < 1) { d.t = min(1, d.t + dt / 2.6); d.m.scale.setScalar(0.4 + 3 * (1 - (1 - d.t) ** 2)); d.m.material.opacity = (1 - d.t) ** 1.5; }
+  aimCamera(CALM ? 1 : damp(2.5, dt)); requestAnimationFrame(tick);
+  const pose = CALM && [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...bird.position, ...spots.map((s) => s.lift.toFixed(3)), ...drops.map((d) => d.t), innerWidth, innerHeight].join(); if (pose && pose === drawn) return; drawn = pose; // with motion off, draw only what changed
+  renderer.render(scene, camera); root.dataset.shapes ??= renderer.info.render.triangles;
+};
+
+canvas.setAttribute('aria-hidden', 'true'); document.body.prepend(canvas);
+root.classList.add('gl'); resize(); addEventListener('resize', resize); document.fonts.ready.then(resize);
+bird.scale.setScalar(big);
+if (spot[location.hash.slice(1)]) { stand = home; land(); choose(); aimCamera(1); } else if (CALM) { stand = home; land(); arrive(); } else { bird.position.set(wide ? 20 : 11, 7, wide ? -10 : -16); flyTo(home); }
+requestAnimationFrame(tick);

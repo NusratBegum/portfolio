@@ -1,0 +1,74 @@
+/* A box of simple shapes. Everything put into one kit becomes a single mesh with ink lines on its edges, so a detailed island stays light to draw. */
+import * as THREE from 'three';
+
+const { PI, sin, cos } = Math;
+export const clock = { value: 0 };
+export const rim = (a, seed) => 1 + 0.06 * sin(2 * a + seed) + 0.045 * sin(3 * a + 2.1 * seed) + 0.025 * sin(5 * a + 3.7 * seed); // the outline of an island; the water draws the same one
+export const dice = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // the same "random" lagoon on every visit
+
+/* sunlight in four clean steps */
+const steps = new THREE.DataTexture(new Uint8Array([120, 135, 205, 255]), 4, 1, THREE.RedFormat); steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = true;
+export const lit = (more) => new THREE.MeshToonMaterial({ gradientMap: steps, ...more });
+const solid = lit({ vertexColors: true, side: THREE.DoubleSide }), ink = new THREE.LineBasicMaterial({ color: '#1c2c66', transparent: true, opacity: 0.42 });
+solid.onBeforeCompile = (s) => { // leaves move in the wind
+  s.uniforms.clock = clock;
+  s.vertexShader = 'attribute float sway; uniform float clock;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += sway * vec2(sin(clock * 1.4 + position.x * .6 + position.z), cos(clock * 1.1 + position.z * .7)) * .16;');
+};
+
+const shapes = {}, shape = (key, make, crease = 38) => (shapes[key] ??= (() => { const g = make(), flat = g.index ? g.toNonIndexed() : g; return { p: flat.attributes.position.array, n: flat.attributes.normal.array, e: crease ? new THREE.EdgesGeometry(g, crease).attributes.position.array : [] }; })());
+const facet = (g) => { const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; };
+const mesh = (list) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(list, 3)); return facet(g); };
+const quad = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d];
+
+/* one palm leaf, one unit long: folded along the middle and hanging at the tip */
+const leaf = () => { const out = [], N = 6, y = (t) => 0.34 * t - 0.8 * t * t, w = (t) => 0.15 * sin(PI * Math.min(1, t * 0.86 + 0.1)) + 0.004; for (let i = 0; i < N; i++) for (const s of [-1, 1]) { const a = i / N, b = (i + 1) / N; out.push(...quad([a, y(a), 0], [b, y(b), 0], [b, y(b) - w(b) * 0.55, s * w(b)], [a + 0.05, y(a) - w(a) * 0.55 - 0.02, s * w(a) * 0.72])); } return mesh(out); };
+/* a longtail boat's hull, one unit long, bow to +x */
+const hull = () => {
+  const out = [], N = 14, at = (i) => { const t = i / N, w = 0.105 * Math.pow(sin(PI * Math.min(1, 0.12 + t * 0.88)), 0.7) + 0.004, top = 0.1 + 0.3 * t ** 5 + 0.03 * (1 - t) ** 3, low = -0.05 + 0.24 * t ** 5; return [[t - 0.5, top, -w], [t - 0.5, low + 0.03, -w * 0.72], [t - 0.5, low, 0], [t - 0.5, low + 0.03, w * 0.72], [t - 0.5, top, w], [t - 0.5, top - 0.035, w * 0.86], [t - 0.5, top - 0.035, -w * 0.86]]; };
+  for (let i = 0; i < N; i++) { const a = at(i), b = at(i + 1); for (let k = 0; k < 7; k++) out.push(...quad(a[k], a[(k + 1) % 7], b[(k + 1) % 7], b[k])); }
+  const s = at(0); out.push(...quad(s[0], s[1], s[3], s[4]), ...s[1], ...s[2], ...s[3]); return mesh(out);
+};
+
+export const makeKit = () => {
+  const pos = [], nor = [], col = [], sway = [], line = [], stack = [new THREE.Matrix4()], V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), L = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), C = {};
+  const tone = (c) => (C[c] ??= new THREE.Color(c)); let wind = 0;
+  const put = (s, c, x, y, z, sx, sy, sz, [rx = 0, ry = 0, rz = 0] = [], lines = true) => {
+    W.multiplyMatrices(stack.at(-1), L.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.set(sx, sy, sz))); N.getNormalMatrix(W); const { r, g, b } = tone(c);
+    for (let i = 0; i < s.p.length; i += 3) { V.fromArray(s.p, i).applyMatrix4(W); pos.push(V.x, V.y, V.z); V.fromArray(s.n, i).applyMatrix3(N).normalize(); nor.push(V.x, V.y, V.z); col.push(r, g, b); sway.push(wind * s.p[i]); }
+    if (lines) for (let i = 0; i < s.e.length; i += 3) { V.fromArray(s.e, i).applyMatrix4(W); line.push(V.x, V.y, V.z); }
+  };
+  const kit = {
+    /* every shape stands on its base: x, y, z is the middle of its underside; turn is [x, y, z] in radians */
+    box: (w, h, d, c, x = 0, y = 0, z = 0, turn, lines) => put(shape('box', () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), c, x, y, z, w, h, d, turn, lines),
+    cyl: (r, h, c, x = 0, y = 0, z = 0, { top = 1, seg = 14, turn, lines, squash = 1 } = {}) => put(shape(`cyl${top}/${seg}`, () => { const g = new THREE.CylinderGeometry(top, 1, 1, seg).translate(0, 0.5, 0); return seg < 9 ? facet(g) : g; }), c, x, y, z, r, h, r * squash, turn, lines),
+    ball: (r, c, x = 0, y = 0, z = 0, tall = 1, turn) => put(shape('ball', () => facet(new THREE.IcosahedronGeometry(1, 1)), 0), c, x, y, z, r, r * tall, r, turn),
+    bead: (r, c, x = 0, y = 0, z = 0, tall = 1) => put(shape('bead', () => new THREE.SphereGeometry(1, 12, 8), 0), c, x, y, z, r, r * tall, r),
+    puff: (r, c, x = 0, y = 0, z = 0, tall = 0.8) => put(shape('puff', () => new THREE.SphereGeometry(1, 28, 10, 0, 2 * PI, 0, PI / 2), 0), c, x, y, z, r, r * tall, r),
+    rock: (r, c, x = 0, y = 0, z = 0, tall = 0.7, turn = [0, x * 7 + z * 3, 0]) => put(shape('rock', () => facet(new THREE.DodecahedronGeometry(1, 0)), 20), c, x, y, z, r, r * tall, r * 0.85, turn),
+    prism: (w, h, d, c, x = 0, y = 0, z = 0, turn, lines) => put(shape('prism', () => mesh([...quad([-0.5, 0, 0.5], [0, 1, 0.5], [0, 1, -0.5], [-0.5, 0, -0.5]), ...quad([0.5, 0, -0.5], [0, 1, -0.5], [0, 1, 0.5], [0.5, 0, 0.5]), -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5, 0.5, 0, -0.5, -0.5, 0, -0.5, 0, 1, -0.5, ...quad([-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5])])), c, x, y, z, w, h, d, turn, lines),
+    half: (r, d, c, x = 0, y = 0, z = 0, turn, lines) => put(shape('half', () => new THREE.CylinderGeometry(1, 1, 1, 20, 1, false, PI / 2, PI).rotateX(PI / 2)), c, x, y, z, r, r, d, turn, lines), // half a disc, flat side up
+    hull: (len, c, x = 0, y = 0, z = 0, ry = 0) => put(shape('hull', hull, 50), c, x, y, z, len, len, len, [0, ry, 0]),
+    tri: (points, c) => { const g = mesh(points.flat()); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e: [...points[0], ...points[1], ...points[1], ...points[2]] }, c, 0, 0, 0, 1, 1, 1); },
+    wire: (a, b) => { for (const q of [a, b]) { V.fromArray(q).applyMatrix4(stack.at(-1)); line.push(V.x, V.y, V.z); } },
+    leaf: (len, c, x, y, z, ry, rz = 0) => { wind = 1; put(shape('leaf', leaf, 0), c, x, y, z, len, len, len, [0, ry, rz], false); wind = 0; },
+    /* one step of an island, from y up h, with a small bevel; it follows the same outline as the water */
+    land: (r, y, h, c, side, seed, spread = 0) => {
+      const n = 96, b = Math.min(0.14, h / 2), ring = (k, yy) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI, q = r * rim(a, seed) + k; return [cos(a) * q, yy, sin(a) * q]; }), low = ring(spread, y), mid = ring(0, y + h - b), top = ring(-b, y + h), wall = [], roof = [], edge = [];
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; wall.push(...quad(low[i], mid[i], mid[j], low[j])); roof.push(...quad(mid[i], top[i], top[j], mid[j]), ...top[i], 0, y + h, 0, ...top[j]); edge.push(...mid[i], ...mid[j]); }
+      for (const [l, k, e] of [[wall, side, []], [roof, c, edge]]) { const g = mesh(l); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e }, k, 0, 0, 0, 1, 1, 1); }
+    },
+    /* a limestone tower that rises straight out of the sea */
+    karst: (r, h, rand, x = 0, y = 0, z = 0) => {
+      const n = 11, m = 7, ring = Array.from({ length: m + 1 }, (_, k) => { const t = k / m, w = (k === 0 ? 0.82 : 1 - 0.38 * t ** 2.4) * (0.9 + rand() * 0.2); return Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI + k * 0.13, q = r * w * (0.8 + rand() * 0.4); return [cos(a) * q, h * (t + (k && k < m ? (rand() - 0.5) * 0.07 : 0)), sin(a) * q]; }); });
+      for (let k = 0; k < m; k++) { const l = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; l.push(...quad(ring[k][i], ring[k + 1][i], ring[k + 1][j], ring[k][j])); } const g = mesh(l); put({ p: g.attributes.position.array, n: g.attributes.normal.array, e: [] }, k === 0 ? '#8f9590' : ['#e2d9c5', '#d3cbb9', '#dcd0b6'][k % 3], x, y, z, 1, 1, 1); }
+      for (let i = 0; i < 9; i++) { const a = rand() * 2 * PI, q = r * 0.62 * Math.sqrt(rand()); kit.ball(r * (0.3 + rand() * 0.16), ['#4c9a63', '#5fae6b', '#3f8a5a'][i % 3], x + cos(a) * q, y + h * (0.98 + rand() * 0.05), z + sin(a) * q, 0.7); }
+      for (let i = 0; i < 7; i++) { const a = rand() * 2 * PI; kit.ball(r * (0.14 + rand() * 0.12), '#5fae6b', x + cos(a) * r * 0.84, y + h * (0.3 + rand() * 0.55), z + sin(a) * r * 0.84, 0.9); }
+    },
+    at: (x, y, z, ry, draw, s = 1) => { stack.push(stack.at(-1).clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s)))); draw(); stack.pop(); },
+    done: () => {
+      const g = new THREE.BufferGeometry(), out = new THREE.Group(); for (const [k, l, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['sway', sway, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(l, n));
+      const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; out.add(m); const e = new THREE.BufferGeometry(); e.setAttribute('position', new THREE.Float32BufferAttribute(line, 3)); out.add(new THREE.LineSegments(e, ink)); return out;
+    },
+  };
+  return kit;
+};

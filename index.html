@@ -1,18 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta charset="utf-8">
 <title>Nusrat Begum | Python Full-Stack Developer</title>
 <meta name="description" content="Python full-stack developer in Bangkok, open to internships. M.Sc. CS, Mahidol University (MUICT); first-author IEEE JCSSE 2026 paper.">
 <meta name="author" content="Nusrat Begum">
 <meta name="keywords" content="Nusrat Begum, Python Full-Stack Developer, Backend Developer, Internship, Python, FastAPI, PostgreSQL, React, TypeScript, IEEE JCSSE 2026, Mahidol University, MUICT, Bangkok">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8e1d4">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0c0e">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffeee4">
 <link rel="icon" type="image/svg+xml" href="./flamingo.svg">
-<!-- above-the-fold faces (hero name 700, summary 400); see DESIGN.md › Typography -->
-<link rel="preload" href="./src/assets/fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="./src/assets/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./src/assets/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="canonical" href="https://nusratbegum.dev/">
 
 <meta property="og:type" content="profile">
@@ -50,33 +47,176 @@
 </script>
 
 <script>
-  // theme before first paint — no flash
-  const saved = localStorage.getItem('theme');
-  const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  if (dark) document.documentElement.classList.add('dark');
+{ const root = document.documentElement, plain = () => root.classList.contains('gl') || root.classList.remove('three'); // no 3D, or it failed to load: an ordinary page
+  if (document.createElement('canvas').getContext('webgl2')) { root.classList.add('three'); setTimeout(plain, 10000); } // ten seconds is long enough to wait for it
+  addEventListener('error', plain, true); addEventListener('unhandledrejection', plain); }
 </script>
+<style>
+@font-face{font-family:Gabarito;src:url(./src/assets/gabarito.woff2) format("woff2");font-weight:400 900;font-display:swap}
+:root{color-scheme:light;--haze:#ffeee4;--water:#bdeae6;--ink:#1c2c66;--red:#cf4444;--paper:#fff}
+*{box-sizing:border-box;margin:0;min-width:0}
+html{background:var(--water);scrollbar-color:var(--ink) transparent}
+body{color:var(--ink);font:400 17px/1.45 Gabarito,"Trebuchet MS",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+::selection{background:var(--ink);color:var(--paper)}
+a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:6px}
+h1,h2{font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance}
+h1{font-size:clamp(42px,5.7vw,86px);font-weight:800;letter-spacing:-.03em}
+h2{font-size:38px;font-weight:800}h2:focus{outline:0}
+h3{font-size:17px;font-weight:700}
+img{display:block;width:100%;height:auto}
+ul{list-style:none;padding:0}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:23px;background:var(--red);color:var(--paper);font-weight:600;text-decoration:none}
+.btn:hover{background:var(--ink)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px}
+.row a:not(.btn),.links a,header a{display:inline-flex;align-items:center;min-height:44px}
+
+/* the plain page: what you get without 3D */
+header{display:flex;gap:22px;justify-content:flex-end;padding:14px 24px}
+#hello{display:grid;gap:14px;justify-items:start;max-width:560px;margin:0 auto;padding:12px 24px 28px}
+#hello p{font-size:clamp(17px,1.45vw,21px);line-height:1.4;text-wrap:balance}
+#hello .hint{font-size:17px;font-weight:600}
+html:not(.three) :is(.hint,.look){display:none}
+#map{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;padding:0 24px 40px}
+#map a{display:flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
+#map span{padding:6px 13px 7px;border-radius:9px;background:var(--paper);line-height:1.3;white-space:nowrap}
+.sheet{display:flex;flex-direction:column;gap:16px;max-width:560px;margin:0 auto 28px;padding:0 0 12px;border-radius:24px;background:var(--paper);overflow:hidden}
+.sheet:focus{outline:0}
+.sheet>*{margin-inline:30px}
+.sheet>img{order:-1;width:100%;margin:0 0 6px;border-bottom:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+.sheet>h2:first-of-type{margin-top:8px}
+.close{display:none}
+.what{font-size:19px;line-height:1.4;text-wrap:pretty}
+.proof b{display:block;font-size:40px;font-weight:800;line-height:1.05;letter-spacing:-.025em;color:var(--red)}
+.look{padding:12px 16px 13px;border-radius:12px;background:color-mix(in srgb,var(--water) 42%,var(--paper));font-size:16px;line-height:1.4;text-wrap:pretty}
+.stack{font-size:15px}
+.facts li{display:grid;grid-template-columns:96px 1fr;gap:12px;padding:3px 0}
+.facts b,.links b{font-weight:600}
+.links{display:flex;flex-wrap:wrap;gap:0 22px}
+.next{display:none}
+
+/* the lagoon */
+.three,.three body{height:100%;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:pinch-zoom;cursor:grab}
+.three header{position:fixed;z-index:2;top:0;right:0;padding:calc(10px + env(safe-area-inset-top)) calc(28px + env(safe-area-inset-right)) 0 0}
+.three #hello{position:fixed;z-index:1;inset:0 auto auto 0;width:min(46vw,620px);max-width:none;margin:0;padding:calc(clamp(24px,4.6vh,48px) + env(safe-area-inset-top)) 0 0 44px;gap:12px;pointer-events:none;transition:opacity .35s}
+.three #map{display:block;padding:0}
+.three #map a{position:fixed;z-index:1;left:0;top:0;opacity:0;transition:opacity .5s}
+.gl #map a{opacity:1}
+.gl #map a:hover span{background:var(--ink);color:var(--paper)}
+.away #map a,.away #hello,.away header{opacity:0;visibility:hidden}
+.three .sheet{position:fixed;z-index:3;inset:auto 22px 22px auto;width:min(430px,44vw);max-width:none;max-height:calc(100% - 44px);margin:0;overflow-y:auto;overscroll-behavior:contain;box-shadow:0 18px 50px -12px rgb(20 60 90/.38);visibility:hidden;opacity:0;transform:translateX(60px);transition:transform .5s cubic-bezier(.16,1,.3,1),opacity .25s,visibility 0s .5s}
+.wide .sheet{top:50%;bottom:auto}
+.wide.three .sheet{transform:translate(60px,-50%)}
+.three .sheet.open{visibility:visible;opacity:1;transform:none;transition:transform .8s cubic-bezier(.16,1,.3,1) .3s,opacity .3s .3s}
+.wide.three .sheet.open{transform:translate(0,-50%)}
+.three .close{position:fixed;z-index:2;left:22px;top:calc(22px + env(safe-area-inset-top));display:flex;align-items:center;gap:8px;min-height:46px;padding:0 20px 0 15px;border-radius:23px;background:var(--paper);font-weight:600;text-decoration:none;visibility:hidden;opacity:0;transition:opacity .3s}
+.away .close{visibility:visible;opacity:1}
+.three .close:hover{background:var(--ink);color:var(--paper)}
+.three #about{padding-top:20px}
+svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.three .next{order:2;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;margin-top:2px;border-top:1px solid color-mix(in srgb,var(--ink) 16%,transparent);text-decoration:none;font-size:15px;line-height:1.3}
+.next b{display:block;font-size:18px;font-weight:700}
+.next svg{width:22px;height:22px;transition:transform .3s cubic-bezier(.16,1,.3,1)}
+.next:hover svg{transform:translateX(5px)}
+.next:hover b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.2em}
+@media(max-aspect-ratio:1/1){
+  .three header{left:0;justify-content:center;padding-right:0}
+  .three #hello{right:0;width:auto;justify-items:center;text-align:center;padding:calc(clamp(56px,7.6vh,66px) + env(safe-area-inset-top)) 22px 34px;gap:7px;background:linear-gradient(var(--haze) 45%,color-mix(in srgb,var(--haze) 62%,transparent) 78%,transparent)}
+  #hello p{font-size:17px;line-height:1.35;max-width:34ch}
+  .three .sheet{inset:auto 0 0;width:auto;height:56%;max-height:none;padding:16px 0 calc(8px + env(safe-area-inset-bottom));gap:13px;border-radius:24px 24px 0 0;box-shadow:0 -10px 40px -14px rgb(20 60 90/.4);transform:translateY(100%)}
+  .sheet>*{margin-inline:22px}
+  .three .sheet>img{order:1;width:auto;margin:4px 22px 0;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);border-radius:10px}
+  .three .close{left:12px;top:calc(12px + env(safe-area-inset-top))}
+  #map a{font-size:15px} #map span{padding:4px 10px 5px} h2{font-size:30px} .proof b{font-size:34px}
+}
+@media(max-height:480px){.three header{padding-top:0}.three #hello{padding-top:12px;gap:4px;padding-left:24px}h1{font-size:30px}#hello p{font-size:14px}.hint{display:none}#map a{font-size:14px;min-height:36px}#map span{padding:3px 9px 4px}.three .sheet{gap:11px;right:10px;max-height:calc(100% - 20px);padding-top:18px}.three .sheet>img{order:1;width:auto;margin:2px 30px 0;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);border-radius:10px}h2{font-size:26px}.what{font-size:17px}.three .close{left:12px;top:12px;min-height:44px}}
+@media(prefers-reduced-motion:reduce){*,.three .sheet,.three .sheet.open{transition:none!important}}
+</style>
 </head>
 <body>
-<div id="root"></div>
-<noscript>
-  <main>
-    <h1>Nusrat Begum</h1>
-    <p>Python full-stack developer in Bangkok. I build Python APIs and React front ends, and I'm first author of an IEEE JCSSE 2026 paper on drift detection.</p>
-    <p>M.Sc. in Computer Science, Faculty of ICT, Mahidol University (MUICT). Learning cloud: Kubernetes, AWS, GCP, Redis and microservices. Open to software, backend and full-stack internships.</p>
-    <h2>Work</h2>
-    <ul>
-      <li><a href="https://stocksense-demo-mauve.vercel.app">StockSense Inventory</a> (live, <a href="https://github.com/NusratBegum/stocksense">code</a>): inventory and orders dashboard for small online shops; 0 oversells in 16 parallel orders. FastAPI, React, TypeScript, PostgreSQL.</li>
-      <li><a href="https://smart-calculator-api.vercel.app">Smart Calculator API</a> (live, <a href="https://github.com/NusratBegum/smart-calculator">code</a>): calculator REST API with JWT authentication and a PostgreSQL database, containerized with Docker Compose; 20 automated API tests in CI. FastAPI, PostgreSQL, JWT, Docker.</li>
-      <li><a href="https://nusrat-diabetes-api.vercel.app">Diabetes Risk API</a> (live, <a href="https://github.com/NusratBegum/Diabetes-Prediction">code</a>): returns a diabetes risk prediction from a trained scikit-learn model; ROC AUC 0.83 on held-out data. FastAPI, Pydantic, scikit-learn, GitHub Actions.</li>
-      <li><a href="https://bangkok-air-quality.vercel.app">Bangkok Air Quality Tracker</a> (live, <a href="https://github.com/NusratBegum/Data-Science-Final-Project">code</a>): collects Bangkok's PM2.5 data every day on a GitHub Actions schedule; 570 days collected. Python, GitHub Actions, Chart.js.</li>
-      <li><a href="https://eadd-demo.vercel.app">EADD Drift Detector</a> (live, <a href="https://github.com/NusratBegum/eadd">code</a>; master's thesis, published at IEEE JCSSE 2026): unsupervised feature-drift detection with adversarial validation; caught 4 of 4 drift types with 0 false alarms. Python, LightGBM, SHAP, pytest.</li>
+<header><a href="/Nusrat-Begum-CV.pdf" download>Download CV</a><a href="mailto:rupunzelnusrat5@gmail.com">Email me</a></header>
+
+<div id="hello">
+  <h1>Nusrat Begum</h1>
+  <p>I build Python backends, the React apps on top, and tools that notice when data changes.</p>
+  <p class="hint">Pick an island and she’ll fly you there.</p>
+</div>
+
+<nav id="map" aria-label="Islands">
+  <a href="#stocksense"><span>StockSense</span></a>
+  <a href="#diabetes"><span>Diabetes Risk API</span></a>
+  <a href="#about"><span>About me</span></a>
+  <a href="#bangkok"><span>Bangkok Air Quality</span></a>
+  <a href="#eadd"><span>EADD Drift Detector</span></a>
+</nav>
+
+<main>
+  <a id="back" class="close" href="#map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Back to the map</a>
+  <section class="sheet" id="stocksense">
+    <h2 tabindex="-1">StockSense</h2>
+    <p class="what">Sell on Shopee, LINE and Facebook without selling the same item twice.</p>
+    <img src="./src/assets/stocksense.webp" width="1120" height="700" alt="StockSense dashboard with revenue, profit, daily sales, sales per channel and a product list with low-stock warnings">
+    <p class="proof"><b>0 oversold</b> when 16 orders raced for the last 10 items.</p>
+    <p class="look">The 16 paper boats are the orders. The 10 crates are the stock.</p>
+    <div class="row"><a class="btn" href="https://stocksense-demo-mauve.vercel.app">Run the shop</a><a href="https://github.com/NusratBegum/stocksense">See the code</a></div>
+    <p class="stack">FastAPI, React, PostgreSQL</p>
+    <a class="next" href="#diabetes"><span>Next island<b>Diabetes Risk API</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6 6 6-6-6-6"/></svg></a>
+  </section>
+  <section class="sheet" id="diabetes">
+    <h2 tabindex="-1">Diabetes Risk API</h2>
+    <p class="what">Eight health measurements in, one diabetes risk out.</p>
+    <img src="./src/assets/diabetes.webp" width="1120" height="700" alt="Diabetes Risk API form with eight health measurements filled in and a predicted risk of 72 percent">
+    <p class="proof"><b>0.83 ROC AUC</b> on 154 people it had never seen.</p>
+    <p class="look">The 8 markers are the measurements, leading up to the meter.</p>
+    <div class="row"><a class="btn" href="https://nusrat-diabetes-api.vercel.app">Try a prediction</a><a href="https://github.com/NusratBegum/Diabetes-Prediction">See the code</a></div>
+    <p class="stack">scikit-learn, FastAPI, Pydantic</p>
+    <a class="next" href="#bangkok"><span>Next island<b>Bangkok Air Quality</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6 6 6-6-6-6"/></svg></a>
+  </section>
+  <section class="sheet" id="bangkok">
+    <h2 tabindex="-1">Bangkok Air Quality</h2>
+    <p class="what">How bad is the air in Bangkok? A script has been keeping count.</p>
+    <img src="./src/assets/bangkok.webp" width="1120" height="700" alt="Air quality chart comparing Bangkok, Beijing and Los Angeles from March 2025 to November 2026">
+    <p class="proof"><b>603 days</b> of PM2.5 readings since March 2025.</p>
+    <p class="look">The little white station stands in for my script.</p>
+    <div class="row"><a class="btn" href="https://bangkok-air-quality.vercel.app">Check the air</a><a href="https://github.com/NusratBegum/Data-Science-Final-Project">See the code</a></div>
+    <p class="stack">Python, GitHub Actions, Chart.js</p>
+    <a class="next" href="#eadd"><span>Next island<b>EADD Drift Detector</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6 6 6-6-6-6"/></svg></a>
+  </section>
+  <section class="sheet" id="eadd">
+    <h2 tabindex="-1">EADD Drift Detector</h2>
+    <p class="what">My paper as a Python package: it flags the change and names the columns.</p>
+    <img src="./src/assets/eadd.webp" width="1120" height="700" alt="Four charts of data that shifts suddenly, slowly, step by step and on repeat, each with a dot where EADD raised the alarm">
+    <p class="proof"><b>4 of 4</b> kinds of change caught on synthetic data, no false alarms.</p>
+    <p class="look">The buoys drift out of line. The red one is the alarm.</p>
+    <div class="row"><a class="btn" href="https://eadd-demo.vercel.app">Watch it catch one</a><a href="https://github.com/NusratBegum/eadd">See the code</a></div>
+    <p class="stack">Python, LightGBM, SHAP</p>
+    <p class="stack"><a href="https://ieeexplore.ieee.org/document/11596765">Read the paper</a>, first author, IEEE JCSSE 2026</p>
+    <a class="next" href="#about"><span>Next island<b>About me</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6 6 6-6-6-6"/></svg></a>
+  </section>
+  <section class="sheet" id="about">
+    <h2 tabindex="-1">Hi, I’m Nusrat</h2>
+    <p>M.Sc. in Computer Science, based in Bangkok, open to internships.</p>
+    <ul class="facts">
+      <li><b>Backend</b>Python, FastAPI, PostgreSQL, Docker</li>
+      <li><b>Frontend</b>React, TypeScript, Tailwind CSS</li>
+      <li><b>Data &amp; ML</b>pandas, scikit-learn, LightGBM</li>
     </ul>
-    <h2>Publication</h2>
-    <p>N. Begum, P. Yamchote, C. Amornbunchornvej and T. Noraset, "Enhanced Adversarial Drift Detection for MLOps Feature Monitoring," <a href="https://ieeexplore.ieee.org/document/11596765">JCSSE 2026, IEEE</a>.</p>
-    <h2>Contact</h2>
-    <p><a href="mailto:rupunzelnusrat5@gmail.com">rupunzelnusrat5@gmail.com</a> · <a href="https://linkedin.com/in/nusrat-begum">LinkedIn</a> · <a href="https://github.com/NusratBegum">GitHub</a> · <a href="https://medium.com/@rupunzelnusrat5">Medium</a> · <a href="/Nusrat-Begum-CV.pdf">CV (PDF)</a></p>
-  </main>
-</noscript>
-<script type="module" src="/src/main.tsx"></script>
+    <div>
+      <h3>Things I’ve written</h3>
+      <ul>
+        <li><a href="https://ieeexplore.ieee.org/document/11596765">My paper on drift detection</a>, IEEE JCSSE 2026</li>
+        <li><a href="https://medium.com/@rupunzelnusrat5/before-you-touch-a-neural-network-master-these-3-classifiers-817ec9ef8883">Three classifiers to learn before neural networks</a>, Medium</li>
+      </ul>
+    </div>
+    <p>Hiring an intern, or working on drift too? Write to me.</p>
+    <div class="row"><a class="btn" href="mailto:rupunzelnusrat5@gmail.com">rupunzelnusrat5@gmail.com</a></div>
+    <ul class="links"><li><a href="https://linkedin.com/in/nusrat-begum">LinkedIn</a></li><li><a href="https://github.com/NusratBegum">GitHub</a></li><li><a href="https://medium.com/@rupunzelnusrat5">Medium</a></li></ul>
+    <p class="stack">Flamingo based on a <a href="https://lottiefiles.com/free-animation/flamingo-v2lht2pMje">drawing by Shubhangi Kaushal</a></p>
+    <a class="next" href="#stocksense"><span>Next island<b>StockSense</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6 6 6-6-6-6"/></svg></a>
+  </section>
+</main>
+<script type="module" src="./src/lagoon.js"></script>
 </body>
 </html>

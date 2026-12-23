@@ -1,0 +1,173 @@
+// npm run build && npm run check ['part name'] : is the map clean, does every island open, does it work without 3D?
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { extname } from 'node:path';
+import { AxeBuilder } from '@axe-core/playwright';
+import { chromium } from 'playwright';
+
+const dist = new URL('../dist/', import.meta.url);
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.css': 'text/css', '.webp': 'image/webp', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+const PROJECTS = ['stocksense', 'diabetes', 'bangkok', 'eadd'], ISLANDS = [...PROJECTS, 'about'];
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+
+const open = async (width, height, { flat, lost, stuck, hash = '', motion = 'reduce' } = {}) => {
+  const page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: motion })).newPage();
+  page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
+  page.strangers = []; page.on('request', (r) => { if (!/^(http:\/\/site\.test\/|data:|blob:)/.test(r.url())) page.strangers.push(r.url()); });
+  await page.route('http://site.test/**', (r) => { const f = new URL('.' + new URL(r.request().url()).pathname, dist); return r.fulfill({ path: f.pathname, contentType: TYPE[extname(f.pathname)] ?? 'application/octet-stream' }); });
+  page.models = []; page.on('response', (r) => { if (r.url().endsWith('.glb') && r.ok()) page.models.push(new URL(r.url()).pathname); });
+  if (lost) await page.route('**/*.glb', (r) => r.abort());
+  if (stuck) await page.route('**/*.glb', (r) => stuck.push(r));
+  if (flat) await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await page.goto('http://site.test/index.html' + hash);
+  if (!flat && !lost && !stuck) await page.waitForSelector('html.gl', { state: 'attached', timeout: 30000 });
+  await page.waitForTimeout(700);
+  return page;
+};
+const box = (page, q) => page.locator(q).boundingBox();
+const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+const inside = (b, w, h) => b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5;
+
+const copy = async () => {
+  const page = await open(1280, 800, { flat: true });
+  for (const id of PROJECTS) {
+    const s = await page.$eval('#' + id, (e) => ({ what: e.querySelector('.what')?.textContent, proof: e.querySelector('.proof')?.textContent, alt: e.querySelector('img')?.alt, buttons: [...e.querySelectorAll('.btn')].map((b) => b.textContent), words: e.innerText.split(/\s+/).length }));
+    assert.match(s.what ?? '', /^[A-Z].{20,90}\.$/, `${id}: one sentence saying what it does`);
+    assert.match(s.proof ?? '', /\d/, `${id}: one number that proves it`);
+    assert(s.alt.length > 30 && !s.buttons.includes('Demo') && s.words <= 60, `${id}: picture described, button says what happens, ${s.words} words`);
+  }
+};
+
+const map = async (width, height) => { // the first screen: few words, one typeface, nothing touching anything else
+  const page = await open(width, height), at = `${width}x${height}`;
+  const seen = await page.evaluate(() => {
+    const leaves = [...document.querySelectorAll('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !/SCRIPT|STYLE/.test(e.tagName) && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    return { words: leaves.map((e) => e.innerText).join(' ').split(/\s+/).length, fonts: new Set(leaves.map((e) => getComputedStyle(e).fontFamily)).size, colours: new Set(leaves.map((e) => getComputedStyle(e).color)).size, wide: document.documentElement.scrollWidth > innerWidth, tall: document.documentElement.scrollHeight > innerHeight + 1 };
+  });
+  assert(seen.words <= 45, `${at}: ${seen.words} words on the map, keep it under 45`);
+  assert(seen.fonts === 1 && seen.colours <= 2, `${at}: one typeface and at most two text colours ${JSON.stringify(seen)}`);
+  assert(!seen.wide && !seen.tall, `${at}: the map fits the screen`);
+  const parts = [...ISLANDS.map((i) => `#map a[href="#${i}"]`), '#hello h1', '#hello p:not(.hint)', ...(height > 480 ? ['#hello .hint'] : []), 'header'], boxes = await Promise.all(parts.map((q) => box(page, q)));
+  boxes.forEach((b, i) => { assert(b && inside(b, width, height), `${at}: ${parts[i]} is on screen ${JSON.stringify(b)}`); for (let j = 0; j < i; j++) assert(apart(b, boxes[j]), `${at}: ${parts[i]} touches ${parts[j]}`); });
+  for (const i of ISLANDS) assert((await box(page, `#map a[href="#${i}"]`)).height >= (height < 480 ? 32 : 40), `${at}: the ${i} label is big enough to press`);
+  await page.addStyleTag({ content: '#hello *, header * { color: transparent !important; text-decoration: none !important }' });
+  for (const q of ['#hello h1', '#hello p:not(.hint)', ...(height > 480 ? ['#hello .hint'] : []), 'header']) { // the greeting reads on whatever is behind it: compare its ink with the darkest twentieth of the picture there
+    const b = await box(page, q), png = (await page.screenshot({ clip: b })).toString('base64');
+    const ratio = await page.evaluate(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, lum = (r, g, b) => [r, g, b].map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0), all = []; for (let k = 0; k < d.length; k += 16) all.push(lum(d[k], d[k + 1], d[k + 2])); all.sort((x, y) => x - y); return (all[Math.floor(all.length / 20)] + 0.05) / (lum(28, 44, 102) + 0.05); }, png);
+    assert(ratio >= 4.5, `${at}: ${q} reads at ${ratio.toFixed(1)}:1 on the water, it needs 4.5`);
+  }
+  const free = await page.evaluate(() => { const c = document.querySelector('canvas'); let n = 0; const words = [...document.querySelectorAll('#hello h1, #hello p')].map((e) => e.getBoundingClientRect()); for (const r of words) for (let x = r.left + 4; x < r.right; x += 12) for (let y = r.top + 4; y < r.bottom; y += 12) { c.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' })); if (c.style.cursor === 'pointer') n++; } return n; });
+  assert.equal(free, 0, `${at}: the greeting sits on open water, not on an island`);
+  const cut = await page.evaluate(() => { const c = document.querySelector('canvas'); let n = 0; for (const x of [1, innerWidth - 1]) for (let y = 4; y < innerHeight; y += 8) { c.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' })); if (c.style.cursor === 'pointer') n++; } return n; });
+  assert.equal(cut, 0, `${at}: no island is cut off by the edge`);
+  assert.deepEqual(page.errors, []);
+};
+
+const sheets = async (width, height) => { // each island opens beside its sheet, and the sheet reads without squeezing
+  const page = await open(width, height), at = `${width}x${height}`;
+  for (const id of ISLANDS) {
+    await page.evaluate((i) => { location.hash = i; }, id); await page.waitForFunction((i) => document.documentElement.dataset.bird === i, id, { timeout: 40000 }); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // arrived, and drawn there
+    const s = await box(page, `#${id}`), tag = await page.locator(`#map a[href="#${id}"]`).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top]; });
+    assert(s && inside(s, width, height), `${at} ${id}: the sheet is on screen ${JSON.stringify(s)}`);
+    const [x, y] = tag; assert(x > 0 && x < width && y > 0 && y < height && !(x > s.x && x < s.x + s.width && y > s.y + 6 && y < s.y + s.height), `${at} ${id}: the island shows beside its sheet, not under it (${x.toFixed()}, ${y.toFixed()})`);
+    assert(await page.locator(`#${id}`).evaluate((e) => e.scrollWidth <= e.clientWidth), `${at} ${id}: nothing spills sideways`);
+    assert.equal(await page.locator('.sheet:visible').count(), 1, `${at}: one sheet at a time`);
+    const top = (await page.screenshot({ clip: { x: 0, y: 0, width: s.x > 0 ? s.x - 1 : width, height: 2 } })).toString('base64');
+    const dark = await page.evaluate(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2] < 170) n++; return n; }, top);
+    assert.equal(dark, 0, `${at} ${id}: nothing is cut off at the top, only pale sky there`);
+  }
+  assert.deepEqual(page.errors, []);
+};
+
+const light = async () => { // the sun is on: the flamingo has a lit side and a shaded side, in her own pink
+  const page = await open(1440, 900, { hash: '#stocksense' }); await page.waitForTimeout(500); const png = (await page.screenshot({ clip: { x: 0, y: 0, width: 900, height: 900 } })).toString('base64');
+  const tones = await page.evaluate(async (b) => {
+    const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, n = {};
+    for (let k = 0; k < d.length; k += 4) { const [r, g, b] = d.subarray(k, k + 3); if (r > 150 && r - g > 70 && Math.abs(g - b) < 26) { const t = Math.round(r / 12); n[t] = (n[t] ?? 0) + 1; } } return Object.values(n).filter((v) => v > 250).length;
+  }, png);
+  assert(tones >= 3, `she should show at least three tones of pink, she shows ${tones}`);
+};
+
+const models = async () => { // everything solid on the map comes from the two 3D Builds, and the page still reads if they never arrive
+  const page = await open(1440, 900); assert.deepEqual(page.models.map((m) => m.match(/(\w+)-[\w-]+\.glb$/)?.[1]).sort(), ['flamingo', 'islands']); assert.deepEqual(page.errors, []);
+  const lost = await open(1440, 900, { lost: true });
+  assert.equal(await lost.locator('.sheet:visible').count(), ISLANDS.length, 'no models: every sheet shows'); assert.equal(await lost.locator('canvas').count(), 0, 'no models: no empty water');
+};
+
+const slow = async () => { // the models are still on their way after ten seconds: stop waiting, show the plain page, and stay there when they do arrive
+  const stuck = [], page = await open(390, 844, { stuck }); assert.equal(await page.locator('.sheet:visible').count(), 0, 'it waits for the lagoon first');
+  await page.waitForFunction(() => !document.documentElement.classList.contains('three'), null, { timeout: 14000 });
+  assert.equal(await page.locator('.sheet:visible').count(), ISLANDS.length, 'a slow line still gets every project');
+  await Promise.all(stuck.map((r) => r.continue())); await page.waitForTimeout(1500); assert.equal(await page.locator('canvas').count(), 0, 'and nothing jumps in on top of the page being read');
+};
+
+const press = async () => { // point at the island itself, open it, go back with Escape and with the browser's Back
+  const page = await open(1440, 900), label = await box(page, '#map a[href="#bangkok"]');
+  await page.mouse.click(label.x + label.width / 2, label.y - 70); await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => location.hash), '#bangkok', 'pressing the island opens it');
+  assert(await page.isVisible('#bangkok h2'), 'its sheet shows');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.sheet:visible').count(), 0, 'Escape goes back to the map');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '#bangkok', 'and leaves the keyboard on that island');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300); await page.goBack(); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.sheet:visible').count(), 0, 'Back closes a sheet');
+  const linked = await open(1440, 900, { hash: '#eadd' }); assert(await linked.isVisible('#eadd h2'), 'a link straight to an island works');
+};
+
+const flight = async () => { // with motion on, the flamingo reaches the island you pick
+  const page = await open(640, 400, { motion: 'no-preference' });
+  await page.waitForFunction(() => document.documentElement.dataset.bird === 'about', null, { timeout: 40000 });
+  await page.evaluate(() => { location.hash = 'stocksense'; });
+  await page.waitForFunction(() => document.documentElement.dataset.bird === 'stocksense', null, { timeout: 40000 });
+  assert.deepEqual(page.errors, []);
+};
+
+const flat = async (width, height) => { // a browser without 3D still gets the whole page
+  const page = await open(width, height, { flat: true });
+  assert.equal(await page.locator('.sheet:visible').count(), ISLANDS.length, 'no 3D: every sheet shows');
+  assert.equal(await page.locator('.close:visible').count(), 0, 'no 3D: nothing to close');
+  assert(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'no 3D: fits the width');
+  const plain = await page.locator('#map a').first().evaluate((e) => getComputedStyle(e).position); assert.notEqual(plain, 'fixed', 'no 3D: the labels are an ordinary list');
+};
+
+const deep = async () => { // a real place: plenty of shapes, the neighbours stay in sight, you can look around, and every sheet leads on
+  const page = await open(1200, 750), at = (id) => page.locator(`#map a[href="#${id}"]`).evaluate((e) => e.getBoundingClientRect().left);
+  const shapes = await page.evaluate(() => +document.documentElement.dataset.shapes); assert(shapes > 60000, `the lagoon is detailed, ${shapes} triangles`);
+  const before = await at('eadd'); await page.mouse.move(600, 640); await page.mouse.down(); await page.mouse.move(420, 640, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(500);
+  assert(Math.abs(await at('eadd') - before) > 20, 'dragging looks around'); assert.equal(await page.locator('.sheet:visible').count(), 0, 'and a drag is not a click');
+  await page.evaluate(() => { location.hash = 'stocksense'; }); const been = []; for (let i = 0; i < ISLANDS.length; i++) { const id = await page.evaluate(() => location.hash.slice(1)); been.push(id); await page.locator(`#${id} .next`).click(); await page.waitForTimeout(250); }
+  assert.deepEqual([...been].sort(), [...ISLANDS].sort(), 'Next goes round all five'); assert.equal(await page.evaluate(() => location.hash), '#stocksense', 'and comes back');
+};
+
+const contrast = async () => {
+  const page = await open(1440, 900, { hash: '#eadd' });
+  const low = await page.evaluate(() => {
+    const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), rgb = (c) => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); return [...px.getImageData(0, 0, 1, 1).data]; };
+    const lum = (c) => rgb(c).slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ground = (e) => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (rgb(b)[3] > 250) return b; } return '#fff'; };
+    return [...document.querySelectorAll('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !/SCRIPT|STYLE/.test(e.tagName)).map((e) => { const a = lum(getComputedStyle(e).color), b = lum(ground(e)); return [e.textContent.trim().slice(0, 24), +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2)]; }).filter(([, r]) => r < 4.5);
+  });
+  assert.deepEqual(low, [], 'every text is at least 4.5:1 on its own ground');
+};
+
+const site = async () => { // what search engines, link previews and the CV button need, and nothing fetched from anyone else
+  const page = await open(1280, 800, { hash: '#stocksense' }); assert.deepEqual(page.strangers, [], 'every file comes from this site'); assert.deepEqual(page.errors, []);
+  const head = await page.evaluate(() => ({ title: document.title, about: document.querySelector('meta[name=description]')?.content ?? '', canonical: document.querySelector('link[rel=canonical]')?.href, person: JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent ?? '{}').name, cv: document.querySelector('header a[download]')?.getAttribute('href') }));
+  assert.match(head.title, /^Nusrat Begum \|/); assert(head.about.length > 50); assert.equal(head.canonical, 'https://nusratbegum.dev/'); assert.equal(head.person, 'Nusrat Begum');
+  assert(head.cv && existsSync(new URL('.' + head.cv, dist)), `the CV is part of the build ${head.cv}`);
+};
+
+const access = async () => { // axe, WCAG 2 A and AA, on the map, on an open card and on the plain page
+  for (const [name, how] of [['map', {}], ['card', { hash: '#eadd' }], ['plain page', { flat: true }]]) {
+    const { violations } = await new AxeBuilder({ page: await open(1280, 800, how) }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes[0].target}`), [], `${name}: accessible`);
+  }
+};
+
+const jobs = { site, access, copy, contrast, deep, light, models, slow, press, flight, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
+const names = process.argv[2] ? [process.argv[2]] : Object.keys(jobs); // name one part to run it alone
+let bad = 0;
+const run = async () => { for (let n; (n = names.shift());) await jobs[n]().then(() => console.log('ok  ', n), (e) => { bad++; console.log('FAIL', n, e.message.split('\n')[0]); }); };
+await Promise.all([run(), run(), run(), run()]); // four at a time: each one draws the whole lagoon without a graphics chip
+await browser.close();
+process.exit(bad ? 1 : 0);
