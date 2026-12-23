@@ -1,7 +1,7 @@
 # Nusrat Begum: portfolio
 
-The site at [nusratbegum.dev](https://nusratbegum.dev): a small 3D lagoon with one island per project. Pick an island and the
-flamingo flies there, while a card shows the project, its real screen, one proven number and its links.
+The site at [nusratbegum.dev](https://nusratbegum.dev): a small 3D lagoon with one island per project. Pick an island, or scroll, swipe or use the
+arrow keys: the flamingo flies there and the island acts out its result, while a card shows the project, its real screen, one proven number and its links.
 
 Plain HTML, CSS and JavaScript with [three.js](https://threejs.org), built with Vite.
 
@@ -9,6 +9,7 @@ Plain HTML, CSS and JavaScript with [three.js](https://threejs.org), built with 
 index.html            all the text, the styles, and the plain page that shows when 3D is not available
 src/lagoon.js         the scene: light, water, camera, the flight, opening and closing an island
 src/islands.js        the land, the reef and the small things on each island
+src/stories.js        the parts that move: each island acts out its project's proof
 src/flamingo.js       the flamingo: her parts, joints and poses
 src/kit.js            simple shapes, one mesh per island, and the four-step light
 src/assets/           the 3D models, screenshots and the Gabarito typeface
@@ -18,7 +19,7 @@ scripts/check.mjs     drives the finished build in a real browser
 ```bash
 npm install
 npm run dev
-npm run build && npm run check                  # every check, a little over a minute
+npm run build && npm run check                  # every check, under two minutes
 npm run check 'map phone'                       # one of them
 PW_CHROMIUM=/path/to/chromium npm run check     # with your own Chromium
 ```

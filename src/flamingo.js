@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lit } from './kit.js';
+import { lit, outline } from './kit.js';
 
 /* The flamingo is the 3D Build in flamingo.glb (made with export.mjs): every shape, angle and pink in it is measured from "Flamingo"
    by Shubhangi Kaushal (https://lottiefiles.com/free-animation/flamingo-v2lht2pMje), then given thickness so it can turn and fly.
@@ -9,7 +9,7 @@ const { PI } = Math, mix = (a, b, t) => a + (b - a) * t;
 
 const paints = {}, paint = (color) => (paints[color] ??= lit({ color }));
 /* a 3D Build, standing in the lagoon's own light: its parts by name */
-export const dress = (gltf) => { const parts = {}; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse((o) => { if (o.isMesh) { o.material = paint(o.material.name); o.castShadow = o.receiveShadow = true; parts[o.name] = o; } }); return parts; };
+export const dress = (gltf) => { const parts = {}; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse((o) => { if (o.isMesh) { o.material = paint(o.material.name); o.castShadow = o.receiveShadow = true; parts[o.name] = o; } }); for (const o of Object.values(parts)) if (!/^(white|pupil|eye|foot|shin|thigh|standing|knee)/.test(o.name)) o.add(outline(new THREE.EdgesGeometry(o.geometry, 32).attributes.position.array)); return parts; };
 
 /* set({ fly, look, flap, ... }) moves it. fly 0 stands and 1 flies; look 0 looks back over its body as in the drawing, 1 looks ahead. */
 export const makeFlamingo = (gltf) => {

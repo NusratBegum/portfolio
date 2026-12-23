@@ -1,5 +1,8 @@
 /* A box of simple shapes. Everything put into one kit becomes a single mesh with ink lines on its edges, so a detailed island stays light to draw. */
 import * as THREE from 'three';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 
 const { PI, sin, cos } = Math;
 export const clock = { value: 0 };
@@ -13,8 +16,12 @@ export const dice = (seed) => () => { seed = (seed * 16807) % 2147483647; return
 
 /* sunlight in four clean steps */
 const steps = new THREE.DataTexture(new Uint8Array([120, 135, 205, 255]), 4, 1, THREE.RedFormat); steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = true;
-export const lit = (more) => new THREE.MeshToonMaterial({ gradientMap: steps, ...more });
-const solid = lit({ vertexColors: true, side: THREE.DoubleSide }), ink = new THREE.LineBasicMaterial({ color: '#1c2c66', transparent: true, opacity: 0.42 });
+export const lit = (more) => new THREE.MeshToonMaterial({ gradientMap: steps, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, ...more }); // a hair behind their own ink lines
+const solid = lit({ vertexColors: true, side: THREE.DoubleSide });
+/* ink lines with a real width: plain WebGL lines are a hair thin on a sharp screen */
+export const ink = new LineMaterial({ color: '#1c2c66', linewidth: 1.2, fog: true });
+ink.onBeforeCompile = (s) => { s.uniforms.bend = bend; for (const p of ['start', 'end']) s.vertexShader = s.vertexShader.replace(`vec4 ${p} = modelViewMatrix`, `vec4 ${p}; ${p} = modelViewMatrix`); s.vertexShader = s.vertexShader.replace('vec4 clipStart =', 'start.y -= bend.y * pow(max(0., -start.z - bend.x), 2.); end.y -= bend.y * pow(max(0., -end.z - bend.x), 2.);\nvec4 clipStart ='); };
+export const outline = (edges) => new LineSegments2(new LineSegmentsGeometry().setPositions(edges), ink);
 solid.onBeforeCompile = (s) => { // leaves move in the wind
   Object.assign(s.uniforms, { clock, bend });
   s.vertexShader = 'attribute float sway; uniform float clock;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz += sway * vec2(sin(clock * 1.4 + position.x * .6 + position.z), cos(clock * 1.1 + position.z * .7)) * .16;');
@@ -72,7 +79,7 @@ export const makeKit = () => {
     at: (x, y, z, ry, draw, s = 1) => { stack.push(stack.at(-1).clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s)))); draw(); stack.pop(); },
     done: () => {
       const g = new THREE.BufferGeometry(), out = new THREE.Group(); for (const [k, l, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['sway', sway, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(l, n));
-      const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; out.add(m); const e = new THREE.BufferGeometry(); e.setAttribute('position', new THREE.Float32BufferAttribute(line, 3)); out.add(new THREE.LineSegments(e, ink)); return out;
+      const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; out.add(m); if (line.length) out.add(outline(line)); return out;
     },
   };
   return kit;
