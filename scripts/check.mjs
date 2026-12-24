@@ -1,7 +1,7 @@
 // npm run build && npm run check ['part name'] : is the map clean, does every island open, does it work without 3D?
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
@@ -83,6 +83,11 @@ const map = async (width, height) => { // the first screen: few words, one typef
   assert.equal(free, 0, `${at}: the greeting sits on open water, not on an island`);
   const cut = await page.evaluate(() => { const c = document.querySelector('canvas:not(#sky)'); let n = 0; for (const x of [1, innerWidth - 1]) for (let y = 4; y < innerHeight; y += 8) { c.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' })); if (c.style.cursor === 'pointer') n++; } return n; });
   assert.equal(cut, 0, `${at}: no island is cut off by the edge`);
+  if (height > width) { // on a phone the islands stand close: a name must not hide a neighbour's roof, and nothing small hangs over the edge
+    const inked = async (clip) => page.evaluate(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - 28) + Math.abs(d[k + 1] - 44) + Math.abs(d[k + 2] - 102) < 60) n++; return n / (d.length / 4); }, (await page.screenshot({ clip, style: '#map a{visibility:hidden}' })).toString('base64'));
+    const hidden = await page.evaluate((ids) => ids.flatMap((id) => { const c = document.querySelector('canvas:not(#sky)'), b = document.querySelector(`#map a[href="#${id}"] span`).getBoundingClientRect(); return [0.05, 0.5, 0.95].flatMap((q) => { location.hash = 'map'; c.dispatchEvent(new MouseEvent('click', { clientX: b.left + b.width * q, clientY: b.bottom })); const hit = location.hash.slice(1); location.hash = 'map'; return hit === 'map' || hit === id ? [] : [`${id} hides ${hit}`]; }); }), PROJECTS); assert(!hidden.length, `${at}: ${hidden}`); await page.waitForTimeout(300);
+    for (const x of [0, width - 2]) assert.equal(await inked({ x, y: 0, width: 2, height }), 0, `${at}: nothing is cut off at the ${x ? 'right' : 'left'} edge`);
+  }
   assert.deepEqual(page.errors, []);
 };
 
@@ -228,11 +233,16 @@ const contrast = async () => {
   assert.deepEqual(low, [], 'every text is at least 4.5:1 on its own ground');
 };
 
+const HOME = 'https://www.nusratbegum.dev/'; // the address without www only redirects here
 const site = async () => { // what search engines, link previews and the CV button need, and nothing fetched from anyone else
   const page = await open(1280, 800, { hash: '#stocksense' }); assert.deepEqual(page.strangers, [], 'every file comes from this site'); assert.deepEqual(page.errors, []);
   const head = await page.evaluate(() => ({ title: document.title, about: document.querySelector('meta[name=description]')?.content ?? '', canonical: document.querySelector('link[rel=canonical]')?.href, person: JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent ?? '{}').name, cv: document.querySelector('header a[download]')?.getAttribute('href') }));
-  assert.match(head.title, /^Nusrat Begum \|/); assert(head.about.length > 50); assert.equal(head.canonical, 'https://nusratbegum.dev/'); assert.equal(head.person, 'Nusrat Begum');
+  assert.match(head.title, /^Nusrat Begum \|/); assert(head.about.length > 50); assert.equal(head.canonical, HOME); assert.equal(head.person, 'Nusrat Begum');
   assert(head.cv && existsSync(new URL('.' + head.cv, dist)), `the CV is part of the build ${head.cv}`);
+  const files = ['index.html', 'sitemap.xml', 'robots.txt'].map((f) => readFileSync(new URL(f, dist), 'utf8')).join('\n'); assert.deepEqual(files.match(/https:\/\/nusratbegum\.dev[^"<\s]*/g) ?? [], [], 'no address that redirects');
+  const share = await page.evaluate(async () => { const meta = (q) => document.querySelector(`meta[property="${q}"], meta[name="${q}"]`)?.content ?? '', url = meta('og:image'), i = new Image(); i.src = new URL(url).pathname; await i.decode(); return { url, alt: meta('og:image:alt'), card: meta('twitter:card'), size: [i.width, i.height], said: [+meta('og:image:width'), +meta('og:image:height')], bar: meta('theme-color'), sky: getComputedStyle(document.documentElement).getPropertyValue('--sky').trim(), touch: document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href') ?? '' }; });
+  assert(share.url.startsWith(HOME) && share.alt.length > 30 && share.card === 'summary_large_image', 'a shared link shows a picture'); assert.deepEqual(share.size, [1200, 630]); assert.deepEqual(share.said, share.size); const kb = readFileSync(new URL('.' + new URL(share.url).pathname, dist)).length / 1024; assert(kb < 300, `light enough for every app, ${kb.toFixed(0)} kB`);
+  assert.equal(share.bar, share.sky, 'the phone bar above the page is the colour of the sky'); assert(existsSync(new URL(share.touch, dist)) && share.touch, 'an icon for iPhones');
 };
 
 const access = async () => { // axe, WCAG 2 A and AA, on the map, on an open card and on the plain page
@@ -242,7 +252,7 @@ const access = async () => { // axe, WCAG 2 A and AA, on the map, on an open car
   }
 };
 
-const jobs = { facts, 'horizon desktop': () => horizon(1440, 900), 'horizon phone': () => horizon(390, 844), 'horizon phone on its side': () => horizon(844, 390), site, access, copy, contrast, deep, light, models, slow, moves, smooth, press, flight, travel, stories, intro, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
+const jobs = { facts, 'horizon desktop': () => horizon(1440, 900), 'horizon phone': () => horizon(390, 844), 'horizon small phone': () => horizon(375, 667), 'horizon phone on its side': () => horizon(844, 390), site, access, copy, contrast, deep, light, models, slow, moves, smooth, press, flight, travel, stories, intro, 'map desktop': () => map(1440, 900), 'map laptop': () => map(1280, 640), 'map phone': () => map(390, 844), 'map small phone': () => map(375, 667), 'map tablet': () => map(768, 1024), 'map phone on its side': () => map(844, 390), 'sheets desktop': () => sheets(1440, 900), 'sheets phone': () => sheets(390, 844), 'sheets phone on its side': () => sheets(844, 390), 'no 3D': () => flat(1200, 800), 'no 3D phone': () => flat(375, 667) };
 const names = process.argv[2] ? [process.argv[2]] : Object.keys(jobs); // name one part to run it alone
 let bad = 0;
 const run = async () => { for (let n; (n = names.shift());) { const pages = [], t = Date.now(); await mine.run(pages, jobs[n]).then(() => console.log('ok  ', n, process.env.TIMES ? `${((Date.now() - t) / 1000).toFixed(0)} s` : ''), (e) => { bad++; console.log('FAIL', n, e.message.split('\n')[0]); }); await Promise.all(pages.map((p) => p.context().close())); } };
