@@ -138,7 +138,7 @@ const aimCamera = (dt) => { // dt 0: be there now
 /* a slow graphics chip gets a softer picture in small steps, then fewer shadow updates: [sharpness, frames per shadow (0: only when something lands)].
    It is tried out behind the loading screen, so the opening already runs at the right one */
 const LADDER = [[1, 2], [0.82, 2], [0.68, 3], [0.5, 0]]; let step = 0, frames = 0, tried = 0, ready = 0, pace = 16, before = 0, judged = 0, capped = false;
-const sharpen = () => { const best = min(devicePixelRatio, 2, Math.sqrt(5.2e6 / (innerWidth * innerHeight))); renderer.setPixelRatio(max(min(1, best), best * LADDER[step][0])); };
+const sharpen = () => { drawn = null; /* a new size wipes the canvas */ const best = min(devicePixelRatio, 2, Math.sqrt(5.2e6 / (innerWidth * innerHeight))); renderer.setPixelRatio(max(min(1, best), best * LADDER[step][0])); };
 const soften = () => { if (!LADDER[step + 1]) return false; step++; sharpen(); return true; };
 const tryOut = () => { // one frame, timed until the graphics chip has really finished it; the first two only warm it up
   const t = performance.now(), dot = new Uint8Array(4), gl = renderer.getContext(); survey(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); const took = performance.now() - t;
