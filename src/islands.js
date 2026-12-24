@@ -11,7 +11,7 @@ const SAND = '#f8dfae', DUNE = '#e3b97a', GRASS = '#93d488', BANK = '#5cae70', L
    also: things out on the water that must stay in the picture; stage: how far its story reaches; label: where its name goes on a wide screen, clear of them */
 export const LAND = {
   stocksense: { r: 3.9, seed: 1.3, top: 0.98, high: 5.5, also: [[-5.3, 0, 5], [-4.4, 0, 6.7]], stage: [[-3.4, 0, 8.3], [2.2, 0, 8.3]], label: [-0.7, 0, 7.3] }, diabetes: { r: 3.7, seed: 2.2, top: 1.25, high: 5.1 },
-  bangkok: { r: 4.1, seed: 4.1, top: 0.8, high: 5.6 }, eadd: { r: 3.7, seed: 5.2, top: 1.75, high: 6.9, also: [[4.4, 0, 6.8]], label: [-0.9, 0, 5.9] }, about: { r: 4.2, seed: 0.6, top: 0.62, high: 4.4 },
+  bangkok: { r: 4.1, seed: 4.1, top: 0.8, high: 5.6, stage: [[-7.3, 0, 4.9], [-5.2, 0, 6.6], [0, 0, 8], [5.4, 0, 6.6]], label: [-1.1, 0, 8.6] }, eadd: { r: 3.7, seed: 5.2, top: 1.75, high: 6.9, also: [[4.4, 0, 6.8]], label: [-0.9, 0, 5.9] }, about: { r: 4.2, seed: 0.6, top: 0.62, high: 4.4 },
 };
 
 /* ── things that appear on more than one island ── */
@@ -56,7 +56,6 @@ const diabetes = (k, rand) => {
   k.cyl(1.05, 0.07, STONE, -0.75, 1.24, -0.25, { seg: 28 }); steps(k, -0.75, 1.62, 0, 0.82, 1.25, 0.95);
   k.at(-0.65, 0, -0.47, 0.28, () => { // on the meter: eight marks round the dial, a strip in the top, a grip on each side
     for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * PI; k.box(0.09, 0.17, 0.05, [PINK, GOLD, MINT, '#8aa4e8'][i % 4], cos(a) * 0.63, 3.27 + sin(a) * 0.63, 0.43, [0, 0, a - PI / 2], false); } k.box(0.42, 0.62, 0.07, CREAM, 0, 4.62, 0); k.box(0.42, 0.18, 0.08, RED, 0, 5.08, 0); for (const x of [-1.07, 1.07]) for (let i = 0; i < 5; i++) k.box(0.05, 0.1, 0.42, '#b9d3dc', x, 1.7 + i * 0.24, 0, undefined, false);
-    for (let i = 0; i < 3; i++) k.box(0.9 - i * 0.22, 0.05, 0.03, '#b9d3dc', -0.1 - i * 0.11, 1.62 - i * 0.12, 0.35, undefined, false);
   });
   k.cyl(0.95, 0.34, STONE, 1.55, 0.82, 0.55, { seg: 26 }); k.cyl(0.8, 0.02, '#8fe3e0', 1.55, 1.15, 0.55, { seg: 26, lines: false }); k.cyl(0.42, 0.42, STONE, 1.55, 0.82, 0.55, { seg: 20 });
   k.at(-2.55, 0.82, 0.55, 0.75, () => { k.box(1.1, 0.95, 0.85, CREAM); k.prism(1.35, 0.6, 1.05, PINK, 0, 0.95, 0); k.box(0.3, 0.6, 0.05, NAVY, 0, 0, 0.43); k.box(0.2, 0.2, 0.05, '#bfe9f2', -0.36, 0.42, 0.43); k.box(0.2, 0.2, 0.05, '#bfe9f2', 0.36, 0.42, 0.43); k.bead(0.075, RED, -0.055, 1.2, 0.54); k.bead(0.075, RED, 0.055, 1.2, 0.54); k.prism(0.23, 0.15, 0.06, RED, 0, 1.17, 0.54, [0, 0, PI]); });

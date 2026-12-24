@@ -8,9 +8,26 @@ const { PI, sin, cos } = Math;
 export const clock = { value: 0 };
 /* the world falls away behind what you look at, like a small planet, so the sea ends in a clean horizon. bend: where that starts, and how fast */
 export const bend = { value: new THREE.Vector2(1e4, 0) };
-THREE.ShaderChunk.common += '\nuniform vec2 bend;';
-THREE.ShaderChunk.project_vertex += '\nif (!isOrthographic) { float past = max(0., -mvPosition.z - bend.x); mvPosition.y -= bend.y * past * past; gl_Position = projectionMatrix * mvPosition; }'; // the sun's shadow camera is orthographic and stays straight
-THREE.Material.prototype.onBeforeCompile = (s) => { s.uniforms.bend = bend; };
+/* the lagoon starts as an ink drawing on paper, and colour spreads over it in circles: wash holds the x, z and radius of each one. dry is 1 while any of it is still paper */
+export const wash = { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, dry = { value: 0 };
+THREE.ShaderChunk.common += `
+uniform vec2 bend;
+#if defined(TOON) && !defined(BRIGHT)
+  varying vec2 place; uniform float dry; uniform vec3 wash[6]; float mark = 0.;
+  float soaked(vec2 p) { float w = -9.; for (int i = 0; i < 6; i++) if (wash[i].z > 0.) { vec2 q = p - wash[i].xy; float a = atan(q.y, q.x); w = max(w, wash[i].z - length(q) + .4 * sin(a * 5. + wash[i].z * .8) + .22 * sin(a * 11. - wash[i].z)); } return w; }
+  vec3 paper(vec3 c) {
+    float w = soaked(place); if (w > .55) return c; if (w > 0.) return vec3(1., .576, .576); // her pink runs ahead of the other colours
+    #ifdef SEA
+      vec3 p = vec3(.985, .98, .957);
+    #else
+      vec3 p = mix(vec3(.82, .87, .935), vec3(.995, .992, .975), smoothstep(.34, .5, dot(c, vec3(.3, .59, .11))));
+    #endif
+    return mix(p, vec3(.11, .173, .4), mark);
+  }
+#endif`;
+THREE.ShaderChunk.colorspace_fragment += '\n#if defined(TOON) && !defined(BRIGHT)\n  if (dry > .5) gl_FragColor.rgb = paper(gl_FragColor.rgb);\n#endif';
+THREE.ShaderChunk.project_vertex += '\n#if defined(TOON) && !defined(BRIGHT)\n  vec4 spot_ = vec4(transformed, 1.);\n  #ifdef USE_INSTANCING\n    spot_ = instanceMatrix * spot_;\n  #endif\n  place = (modelMatrix * spot_).xz;\n#endif\nif (!isOrthographic) { float past = max(0., -mvPosition.z - bend.x); mvPosition.y -= bend.y * past * past; gl_Position = projectionMatrix * mvPosition; }'; // the sun's shadow camera is orthographic and stays straight
+THREE.Material.prototype.onBeforeCompile = (s) => { Object.assign(s.uniforms, { bend, wash, dry }); };
 export const rim = (a, seed) => 1 + 0.06 * sin(2 * a + seed) + 0.045 * sin(3 * a + 2.1 * seed) + 0.025 * sin(5 * a + 3.7 * seed); // the outline of an island; the water draws the same one
 export const dice = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // the same "random" lagoon on every visit
 
@@ -33,7 +50,7 @@ rind.onBeforeCompile = (s) => {
 const swell = (p, n) => { const sum = {}, key = (i) => `${Math.round(p[i] * 1e3)},${Math.round(p[i + 1] * 1e3)},${Math.round(p[i + 2] * 1e3)}`, out = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { const s = (sum[key(i)] ??= [0, 0, 0]); for (let k = 0; k < 3; k++) s[k] += n[i + k]; } for (let i = 0; i < p.length; i += 3) out.set(sum[key(i)], i); return out; }; // corners that touch grow together
 export const drawn = (g, crease = 32) => { const f = g.index ? g.toNonIndexed() : g; f.setAttribute('puff', new THREE.BufferAttribute(swell(f.attributes.position.array, f.attributes.normal.array), 3)); const both = new THREE.Group(); both.add(new THREE.Mesh(f, rind)); if (crease) both.add(outline(new THREE.EdgesGeometry(g, crease).attributes.position.array)); return both; };
 solid.onBeforeCompile = (s) => {
-  Object.assign(s.uniforms, { clock, bend });
+  Object.assign(s.uniforms, { clock, bend, wash, dry });
   s.vertexShader = 'attribute float sway;\n' + WIND + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = blow(position, sway);');
 };
 

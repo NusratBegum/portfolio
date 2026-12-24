@@ -7,11 +7,13 @@ Plain HTML, CSS and JavaScript with [three.js](https://threejs.org), built with 
 
 ```
 index.html            all the text, the styles, the loading screen, and the plain page that shows when 3D is not available
-src/lagoon.js         the scene: light, water, camera, the flight, opening and closing an island
+src/lagoon.js         the scene: light, sky, camera, the opening, the flights, opening and closing an island
+src/sea.js            the water, which knows every coast
+src/move.js           how things speed up and slow down
 src/islands.js        the land, the reef and the small things on each island
 src/stories.js        the parts that move: each island acts out its project's proof
 src/flamingo.js       the flamingo: her parts, joints and poses
-src/kit.js            simple shapes, one mesh per island, and the four-step light
+src/kit.js            simple shapes, one mesh per island, the four-step light, and ink turning into colour
 src/assets/           the 3D models, screenshots and the Gabarito typeface
 scripts/check.mjs     drives the finished build in a real browser
 ```
